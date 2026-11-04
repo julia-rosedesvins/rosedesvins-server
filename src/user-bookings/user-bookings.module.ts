@@ -13,6 +13,7 @@ import { EmailModule } from '../email/email.module';
 import { EncryptionService } from '../common/encryption.service';
 import { ConnectorService } from '../connector/connector.service';
 import { PaymentMethods, PaymentMethodsSchema } from 'src/schemas/payment-methods.schema';
+import { Availability, AvailabilitySchema } from '../schemas/availability.schema';
 import { GoogleEventsApiService } from './utils/google-events-apis.utils';
 import { EventsModule } from '../events/events.module';
 
@@ -29,6 +30,7 @@ import { EventsModule } from '../events/events.module';
       { name: Event.name, schema: EventSchema },
       { name: Connector.name, schema: ConnectorSchema },
       { name: PaymentMethods.name, schema: PaymentMethodsSchema },
+      { name: Availability.name, schema: AvailabilitySchema },
     ]),
   ],
   controllers: [UserBookingsController],

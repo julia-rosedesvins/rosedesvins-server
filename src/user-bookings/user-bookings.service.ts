@@ -13,6 +13,7 @@ import { Subscription } from '../schemas/subscriptions.schema';
 import { Event } from '../schemas/events.schema';
 import { Connector } from '../schemas/connector.schema';
 import { PaymentMethods } from '../schemas/payment-methods.schema';
+import { Availability } from '../schemas/availability.schema';
 import { CreateBookingDto, UpdateBookingDto } from '../validators/user-bookings.validators';
 import { EncryptionService } from '../common/encryption.service';
 import { EmailService } from '../email/email.service';
@@ -76,6 +77,7 @@ export class UserBookingsService {
     @InjectModel(Event.name) private eventModel: Model<Event>,
     @InjectModel(Connector.name) private connectorModel: Model<Connector>,
     @InjectModel(PaymentMethods.name) private paymentMethodsModel: Model<PaymentMethods>,
+    @InjectModel(Availability.name) private availabilityModel: Model<Availability>,
     private encryptionService: EncryptionService,
     private emailService: EmailService,
     private templateService: TemplateService,
@@ -471,6 +473,16 @@ export class UserBookingsService {
       const maxParticipants = this.parseMaxParticipants(service?.numberOfPeople);
       const participants =
         (createBookingDto.participantsAdults || 0) + (createBookingDto.participantsEnfants || 0);
+
+      if (createBookingDto.bookingSource !== 'manual') {
+        await this.assertServiceCalendarOpen({
+          userId: userObjectId,
+          service,
+          bookingDate: parsedDate,
+          bookingTime: createBookingDto.bookingTime,
+          durationMinutes,
+        });
+      }
 
       await this.eventsService.assertSlotAvailable({
         userId: userObjectId,
@@ -922,6 +934,117 @@ export class UserBookingsService {
     return 60; // Default 1 hour
   }
 
+  private calendarDateKey(date: Date | string): string {
+    const d = new Date(date);
+    if (Number.isNaN(d.getTime())) return '';
+    return d.toISOString().slice(0, 10);
+  }
+
+  private parseClockMinutes(time: string): number {
+    const [hours, minutes] = String(time || '00:00').split(':').map(Number);
+    return (hours || 0) * 60 + (minutes || 0);
+  }
+
+  private timeFitsWindow(
+    bookingTime: string,
+    from: string,
+    to: string,
+    durationMinutes: number,
+  ): boolean {
+    if (!from || !to) return false;
+    const start = this.parseClockMinutes(bookingTime);
+    const end = start + durationMinutes;
+    return start >= this.parseClockMinutes(from) && end <= this.parseClockMinutes(to);
+  }
+
+  /**
+   * Guest bookings must land on an open custom date or weekly slot.
+   * Dates are stored as UTC midnight, so compare YYYY-MM-DD from ISO — not the server timezone.
+   * Manual dashboard bookings can still override a closed day.
+   */
+  private async assertServiceCalendarOpen(params: {
+    userId: Types.ObjectId;
+    service: {
+      hasCustomAvailability?: boolean;
+      dateAvailability?: Array<{
+        date: Date;
+        enabled?: boolean;
+        morningEnabled?: boolean;
+        morningFrom?: string;
+        morningTo?: string;
+        afternoonEnabled?: boolean;
+        afternoonFrom?: string;
+        afternoonTo?: string;
+      }>;
+    } | null;
+    bookingDate: Date;
+    bookingTime: string;
+    durationMinutes: number;
+  }): Promise<void> {
+    const dateKey = this.calendarDateKey(params.bookingDate);
+    if (!dateKey) {
+      throw new BadRequestException('Invalid booking date');
+    }
+
+    if (params.service?.hasCustomAvailability === true) {
+      const rows = Array.isArray(params.service.dateAvailability)
+        ? params.service.dateAvailability
+        : [];
+      const row = rows.find((entry) => this.calendarDateKey(entry.date) === dateKey);
+      if (!row || row.enabled !== true) {
+        throw new ConflictException('This date is closed and cannot be booked');
+      }
+      const morningOk =
+        row.morningEnabled === true &&
+        this.timeFitsWindow(
+          params.bookingTime,
+          row.morningFrom || '',
+          row.morningTo || '',
+          params.durationMinutes,
+        );
+      const afternoonOk =
+        row.afternoonEnabled === true &&
+        this.timeFitsWindow(
+          params.bookingTime,
+          row.afternoonFrom || '',
+          row.afternoonTo || '',
+          params.durationMinutes,
+        );
+      if (!morningOk && !afternoonOk) {
+        throw new ConflictException('This time slot is closed and cannot be booked');
+      }
+      return;
+    }
+
+    const availability = await this.availabilityModel
+      .findOne({ userId: params.userId })
+      .lean()
+      .exec();
+    if (!availability?.weeklyAvailability) {
+      return;
+    }
+
+    const [year, month, day] = dateKey.split('-').map(Number);
+    const dayNames = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+    const dayName = dayNames[new Date(Date.UTC(year, month - 1, day)).getUTCDay()];
+    const dayAvail = (availability.weeklyAvailability as any)[dayName];
+    if (!dayAvail?.isAvailable || !dayAvail.timeSlots?.length) {
+      throw new ConflictException('This date is closed and cannot be booked');
+    }
+
+    const fitsWeekly = dayAvail.timeSlots.some((slot: { startTime?: string; endTime?: string }) =>
+      this.timeFitsWindow(
+        params.bookingTime,
+        slot.startTime || '',
+        slot.endTime || '',
+        params.durationMinutes,
+      ),
+    );
+    if (!fitsWeekly) {
+      throw new ConflictException('This time slot is closed and cannot be booked');
+    }
+  }
+
   private async getServiceForBooking(
     userId: Types.ObjectId,
     serviceId: string,
@@ -929,6 +1052,17 @@ export class UserBookingsService {
     timeOfServiceInMinutes?: number;
     numberOfPeople?: string;
     multipleBookings?: boolean;
+    hasCustomAvailability?: boolean;
+    dateAvailability?: Array<{
+      date: Date;
+      enabled?: boolean;
+      morningEnabled?: boolean;
+      morningFrom?: string;
+      morningTo?: string;
+      afternoonEnabled?: boolean;
+      afternoonFrom?: string;
+      afternoonTo?: string;
+    }>;
   } | null> {
     const domainProfile = await this.domainProfileModel
       .findOne({ userId })
@@ -1422,11 +1556,24 @@ export class UserBookingsService {
           ? updateData.participantsEnfants
           : existingBooking.participantsEnfants;
 
+      const nextBookingDate = updateData.bookingDate || existingBooking.bookingDate;
+      const nextBookingTime = updateData.bookingTime || existingBooking.bookingTime;
+      const dateOrTimeChanging = !!(updateData.bookingDate || updateData.bookingTime);
+      if (dateOrTimeChanging && existingBooking.bookingSource !== 'manual') {
+        await this.assertServiceCalendarOpen({
+          userId: existingBooking.userId,
+          service,
+          bookingDate: nextBookingDate,
+          bookingTime: nextBookingTime,
+          durationMinutes,
+        });
+      }
+
       await this.eventsService.assertSlotAvailable({
         userId: existingBooking.userId,
         serviceId: (updateData.serviceId || existingBooking.serviceId).toString(),
-        bookingDate: updateData.bookingDate || existingBooking.bookingDate,
-        bookingTime: updateData.bookingTime || existingBooking.bookingTime,
+        bookingDate: nextBookingDate,
+        bookingTime: nextBookingTime,
         durationMinutes,
         participants: (nextAdults || 0) + (nextChildren || 0),
         selectedLanguage: updateData.selectedLanguage || existingBooking.selectedLanguage,
