@@ -124,6 +124,25 @@ export class DomainProfile extends Document {
   })
   colorCode: string;
 
+  @Prop({ type: [String], default: [] })
+  cepages: string[];
+
+  @Prop({ type: [String], default: [] })
+  couleurs: string[];
+
+  @Prop({ type: [String], default: [] })
+  languages: string[];
+
+  @Prop({ type: [String], default: [] })
+  informationsPratiques: string[];
+
+  @Prop({ type: [String], default: [] })
+  classifications: string[];
+
+  /** Day keys: Monday…Sunday → list of time range strings */
+  @Prop({ type: Map, of: [String], default: {} })
+  openingHours?: Map<string, string[]>;
+
   @Prop({ type: [ServiceSchema], default: [] })
   services: Service[];
 

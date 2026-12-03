@@ -1,4 +1,12 @@
 import { z } from 'zod';
+import {
+  CEPAGES_OPTIONS,
+  COULEURS_OPTIONS,
+  LANGUAGES_OPTIONS,
+  INFORMATIONS_PRATIQUES_OPTIONS,
+  CLASSIFICATIONS_OPTIONS,
+  OPENING_DAYS,
+} from '../domain-profile/domain-profile-options';
 
 const ServiceSchema = z.object({
   serviceName: z
@@ -81,7 +89,17 @@ export const CreateOrUpdateDomainProfileSchema = z.object({
   
   domainColor: z
     .string()
-    .optional()
+    .optional(),
+
+  cepages: z.array(z.enum(CEPAGES_OPTIONS)).optional(),
+  couleurs: z.array(z.enum(COULEURS_OPTIONS)).optional(),
+  languages: z.array(z.enum(LANGUAGES_OPTIONS)).optional(),
+  informationsPratiques: z.array(z.enum(INFORMATIONS_PRATIQUES_OPTIONS)).optional(),
+  classifications: z.array(z.enum(CLASSIFICATIONS_OPTIONS)).optional(),
+  // Zod 4 z.record(enum) requires every key — use partialRecord so only filled days are sent
+  openingHours: z
+    .partialRecord(z.enum(OPENING_DAYS), z.array(z.string()))
+    .optional(),
 });
 
 export type CreateOrUpdateDomainProfileDto = z.infer<typeof CreateOrUpdateDomainProfileSchema>;

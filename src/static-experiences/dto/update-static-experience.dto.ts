@@ -15,6 +15,14 @@ export class UpdateStaticExperienceDto {
   website?: string;
   phone?: string;
   opening_hours?: Record<string, string[]>;
+  cepages?: string[];
+  couleurs?: string[];
+  languages?: string[];
+  informationsPratiques?: string[];
+  classifications?: string[];
+  paymentMethods?: string[];
+  prixMini?: number | null;
+  prixMaxi?: number | null;
   main_image?: string;
   image_1?: string;
   image_2?: string;

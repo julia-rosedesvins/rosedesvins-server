@@ -103,12 +103,44 @@ export class DomainProfileController {
       };
 
       // Prepare data for validation and service (exclude services from main validation)
+      let openingHours: Record<string, string[]> | undefined;
+      if (body.openingHours) {
+        try {
+          const parsed =
+            typeof body.openingHours === 'string'
+              ? JSON.parse(body.openingHours)
+              : body.openingHours;
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+            openingHours = Object.fromEntries(
+              Object.entries(parsed as Record<string, unknown>).filter(
+                (entry): entry is [string, string[]] => Array.isArray(entry[1]),
+              ),
+            );
+          }
+        } catch {
+          openingHours = undefined;
+        }
+      }
+
+      const hasArrayField = (key: string) =>
+        body[key] !== undefined || body[`${key}[]`] !== undefined;
+
       const domainProfileData = {
         domainName: body.domainName,
         domainDescription: body.domainDescription,
         domainType: body.domainType,
         domainTag: body.domainTag,
         domainColor: body.domainColor,
+        ...(hasArrayField('cepages') && { cepages: this.parseArrayFromFormData(body, 'cepages') }),
+        ...(hasArrayField('couleurs') && { couleurs: this.parseArrayFromFormData(body, 'couleurs') }),
+        ...(hasArrayField('languages') && { languages: this.parseArrayFromFormData(body, 'languages') }),
+        ...(hasArrayField('informationsPratiques') && {
+          informationsPratiques: this.parseArrayFromFormData(body, 'informationsPratiques'),
+        }),
+        ...(hasArrayField('classifications') && {
+          classifications: this.parseArrayFromFormData(body, 'classifications'),
+        }),
+        ...(openingHours !== undefined && { openingHours }),
         // Remove services from here as they'll be managed separately
       };
 

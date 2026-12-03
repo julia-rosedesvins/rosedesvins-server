@@ -104,6 +104,30 @@ export class StaticExperience extends Document {
   })
   opening_hours: Map<string, string[]> | null;
 
+  @Prop({ type: [String], default: [] })
+  cepages: string[];
+
+  @Prop({ type: [String], default: [] })
+  couleurs: string[];
+
+  @Prop({ type: [String], default: [] })
+  languages: string[];
+
+  @Prop({ type: [String], default: [] })
+  informationsPratiques: string[];
+
+  @Prop({ type: [String], default: [] })
+  classifications: string[];
+
+  @Prop({ type: [String], default: [] })
+  paymentMethods: string[];
+
+  @Prop({ type: Number, required: false, default: null })
+  prixMini: number | null;
+
+  @Prop({ type: Number, required: false, default: null })
+  prixMaxi: number | null;
+
   @Prop({
     type: String,
     required: false,

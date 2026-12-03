@@ -5,6 +5,7 @@ import { ConfigService } from '@nestjs/config';
 import { DomainProfile } from '../schemas/domain-profile.schema';
 import { User } from '../schemas/user.schema';
 import { StaticExperience } from '../schemas/static-experience.schema';
+import { PaymentMethods } from '../schemas/payment-methods.schema';
 import { promises as fs } from 'fs';
 import { join } from 'path';
 import { S3Service } from '../common/services/s3.service';
@@ -18,6 +19,12 @@ export interface CreateOrUpdateDomainProfileServiceDto {
   domainColor?: string;
   domainProfilePictureUrl?: string;
   domainLogoUrl?: string;
+  cepages?: string[];
+  couleurs?: string[];
+  languages?: string[];
+  informationsPratiques?: string[];
+  classifications?: string[];
+  openingHours?: Record<string, string[]>;
   services?: Array<{
     serviceName: string;
     serviceDescription: string;
@@ -37,6 +44,7 @@ export class DomainProfileService {
     @InjectModel(DomainProfile.name) private domainProfileModel: Model<DomainProfile>,
     @InjectModel(User.name) private userModel: Model<User>,
     @InjectModel(StaticExperience.name) private staticExperienceModel: Model<StaticExperience>,
+    @InjectModel(PaymentMethods.name) private paymentMethodsModel: Model<PaymentMethods>,
     private configService: ConfigService,
     private readonly s3Service: S3Service,
   ) {}
@@ -128,6 +136,12 @@ export class DomainProfileService {
       colorCode: domainProfileDto.domainColor,
       domainProfilePictureUrl,
       domainLogoUrl,
+      cepages: domainProfileDto.cepages,
+      couleurs: domainProfileDto.couleurs,
+      languages: domainProfileDto.languages,
+      informationsPratiques: domainProfileDto.informationsPratiques,
+      classifications: domainProfileDto.classifications,
+      openingHours: domainProfileDto.openingHours,
       // Only include services if they are explicitly provided
       ...(domainProfileDto.services !== undefined && { services: domainProfileDto.services })
     };
@@ -153,6 +167,24 @@ export class DomainProfileService {
       }
       if (domainLogoUrl !== undefined) {
         updateData.domainLogoUrl = domainLogoUrl;
+      }
+      if (domainProfileDto.cepages !== undefined) {
+        updateData.cepages = domainProfileDto.cepages;
+      }
+      if (domainProfileDto.couleurs !== undefined) {
+        updateData.couleurs = domainProfileDto.couleurs;
+      }
+      if (domainProfileDto.languages !== undefined) {
+        updateData.languages = domainProfileDto.languages;
+      }
+      if (domainProfileDto.informationsPratiques !== undefined) {
+        updateData.informationsPratiques = domainProfileDto.informationsPratiques;
+      }
+      if (domainProfileDto.classifications !== undefined) {
+        updateData.classifications = domainProfileDto.classifications;
+      }
+      if (domainProfileDto.openingHours !== undefined) {
+        updateData.openingHours = domainProfileDto.openingHours;
       }
       // Only update services if explicitly provided
       if (domainProfileDto.services !== undefined) {
@@ -238,6 +270,17 @@ export class DomainProfileService {
       codePostal: string | null;
     };
   } {
+    const se = staticExperience as StaticExperience & {
+      cepages?: string[];
+      couleurs?: string[];
+      languages?: string[];
+      informationsPratiques?: string[];
+      classifications?: string[];
+      paymentMethods?: string[];
+      prixMini?: number | null;
+      prixMaxi?: number | null;
+    };
+
     return {
       domainProfile: {
         _id: staticExperience._id,
@@ -252,7 +295,15 @@ export class DomainProfileService {
         domainName: staticExperience.domain_name || staticExperience.name,
         siteWeb: staticExperience.website || null,
         phone: staticExperience.phone || null,
-        openingHours: staticExperience.opening_hours || null,
+        cepages: se.cepages || [],
+        couleurs: se.couleurs || [],
+        languages: se.languages || [],
+        informationsPratiques: se.informationsPratiques || [],
+        classifications: se.classifications || [],
+        paymentMethods: se.paymentMethods || [],
+        prixMini: se.prixMini ?? null,
+        prixMaxi: se.prixMaxi ?? null,
+        openingHours: this.openingHoursToObject(staticExperience.opening_hours),
         createdAt: staticExperience.createdAt,
         updatedAt: staticExperience.updatedAt,
         producer: 'non-client',
@@ -268,7 +319,31 @@ export class DomainProfileService {
     };
   }
 
-  private formatDomainProfilePublicResponse(domainProfile: DomainProfile): {
+  private openingHoursToObject(
+    openingHours?: Map<string, string[]> | Record<string, string[]> | null,
+  ): Record<string, string[]> | null {
+    if (!openingHours) return null;
+    if (openingHours instanceof Map) {
+      const obj: Record<string, string[]> = {};
+      openingHours.forEach((value, key) => {
+        obj[key] = value;
+      });
+      return Object.keys(obj).length ? obj : null;
+    }
+    return Object.keys(openingHours).length ? openingHours : null;
+  }
+
+  private async getPaymentMethodsForUser(userId: string | Types.ObjectId | undefined): Promise<string[]> {
+    if (!userId) return [];
+    const pm = await this.paymentMethodsModel
+      .findOne({ userId: new Types.ObjectId(String(userId)) })
+      .select('methods')
+      .lean()
+      .exec();
+    return pm?.methods ?? [];
+  }
+
+  private async formatDomainProfilePublicResponse(domainProfile: DomainProfile): Promise<{
     domainProfile: any;
     location: {
       domainLatitude: number | null;
@@ -277,8 +352,10 @@ export class DomainProfileService {
       city: string | null;
       codePostal: string | null;
     };
-  } {
+  }> {
     const user = domainProfile.userId as any;
+    const userId = user?._id || domainProfile.userId;
+    const paymentMethods = await this.getPaymentMethodsForUser(userId);
 
     // Map services with full URLs for service banners
     const servicesWithFullUrls = domainProfile.services.map(service => {
@@ -314,6 +391,13 @@ export class DomainProfileService {
         services: servicesWithFullUrls,
         domainName: user?.domainName,
         siteWeb: user?.siteWeb,
+        cepages: domainProfile.cepages || [],
+        couleurs: domainProfile.couleurs || [],
+        languages: domainProfile.languages || [],
+        informationsPratiques: domainProfile.informationsPratiques || [],
+        classifications: domainProfile.classifications || [],
+        openingHours: this.openingHoursToObject(domainProfile.openingHours),
+        paymentMethods,
         createdAt: domainProfile.createdAt,
         updatedAt: domainProfile.updatedAt
       },
@@ -359,7 +443,7 @@ export class DomainProfileService {
         return this.formatStaticExperiencePublicResponse(staticExperience);
       }
 
-      return this.formatDomainProfilePublicResponse(domainProfile);
+      return await this.formatDomainProfilePublicResponse(domainProfile);
     } catch (error) {
       console.error('Error in getPublicDomainProfileById:', error);
       return null;
@@ -390,7 +474,7 @@ export class DomainProfileService {
         .exec();
 
       if (domainProfile) {
-        return this.formatDomainProfilePublicResponse(domainProfile);
+        return await this.formatDomainProfilePublicResponse(domainProfile);
       }
 
       const staticExperience = await this.staticExperienceModel.findOne({ slug }).exec();

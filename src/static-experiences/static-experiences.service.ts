@@ -48,32 +48,7 @@ export class StaticExperiencesService {
       this.logger.log('Cleared existing static experiences');
 
       // Transform and insert data
-      const experiencesToInsert = data.map((item: any) => {
-        // Parse opening_hours string into Map format
-        let openingHoursMap: Map<string, string[]> | null = null;
-        if (item.opening_hours && item.opening_hours.trim() !== '') {
-          openingHoursMap = this.parseOpeningHours(item.opening_hours);
-        }
-
-        return {
-          name: item.name || '',
-          category: item.category || null,
-          address: item.address || null,
-          city: item.city || null,
-          latitude: item.latitude || null,
-          longitude: item.longitude || null,
-          rating: item.rating || null,
-          reviews: item.reviews || 0,
-          website: item.website || null,
-          phone: item.phone || null,
-          opening_hours: openingHoursMap,
-          main_image: item.main_image || null,
-          image_1: item.image_1 || null,
-          image_2: item.image_2 || null,
-          about: item.about || null,
-          url: item.url || null,
-        };
-      });
+      const experiencesToInsert = data.map((item: any) => this.mapImportRowToExperience(item));
 
       // Insert all experiences
       const insertedDocs = await this.staticExperienceModel.insertMany(experiencesToInsert);
@@ -85,6 +60,87 @@ export class StaticExperiencesService {
       this.logger.error('Error loading static experiences from JSON', error);
       throw error;
     }
+  }
+
+  /**
+   * Map a JSON / Sheet12-style row into a StaticExperience document payload.
+   * Supports optional structured mockup fields when present on the row.
+   */
+  private mapImportRowToExperience(item: any): Record<string, unknown> {
+    let openingHoursMap: Map<string, string[]> | null = null;
+    if (typeof item.opening_hours === 'string' && item.opening_hours.trim() !== '') {
+      openingHoursMap = this.parseOpeningHours(item.opening_hours);
+    } else if (item.opening_hours && typeof item.opening_hours === 'object') {
+      openingHoursMap = new Map(Object.entries(item.opening_hours));
+    }
+
+    return {
+      name: item.name || '',
+      category: item.category || null,
+      address: item.address || null,
+      city: item.city || null,
+      latitude: item.latitude || null,
+      longitude: item.longitude || null,
+      rating: item.rating || null,
+      reviews: item.reviews || 0,
+      website: item.website || null,
+      phone: item.phone || null,
+      opening_hours: openingHoursMap,
+      main_image: item.main_image || null,
+      image_1: item.image_1 || null,
+      image_2: item.image_2 || null,
+      about: item.about || null,
+      url: item.url || null,
+      domain_name: item.domain_name || item.name || null,
+      domain_description: item.domain_description || item.Description || null,
+      domain_logo_url: item.domain_logo_url || null,
+      domain_profile_pic_url: item.domain_profile_pic_url || null,
+      cepages: this.parseStringArrayField(item, ['cepages', 'Cépages']),
+      couleurs: this.parseStringArrayField(item, ['couleurs', 'Couleurs', 'couleur']),
+      languages: this.parseStringArrayField(item, ['languages', 'Langues', 'language']),
+      informationsPratiques: this.parseStringArrayField(item, [
+        'informationsPratiques',
+        'informations_pratiques',
+        'Informations pratiques',
+      ]),
+      classifications: this.parseStringArrayField(item, [
+        'classifications',
+        'Classification',
+      ]),
+      paymentMethods: this.parseStringArrayField(item, [
+        'paymentMethods',
+        'payment_methods',
+        'Moyens de paiement',
+      ]),
+      prixMini: this.parseOptionalNumber(item['Prix mini'] ?? item.prixMini ?? item.prix_mini),
+      prixMaxi: this.parseOptionalNumber(item['Prix maxi'] ?? item.prixMaxi ?? item.prix_maxi),
+    };
+  }
+
+  private parseStringArrayField(item: any, keys: string[]): string[] {
+    for (const key of keys) {
+      const value = item?.[key];
+      if (value == null || value === '') continue;
+      if (Array.isArray(value)) {
+        return value.map((v) => String(v).trim()).filter(Boolean);
+      }
+      if (typeof value === 'string') {
+        return value
+          .split(/[,;|]/)
+          .map((v) => v.trim())
+          .filter(Boolean);
+      }
+    }
+    return [];
+  }
+
+  private parseOptionalNumber(value: unknown): number | null {
+    if (value == null || value === '') return null;
+    if (typeof value === 'number' && !Number.isNaN(value)) return value;
+    const normalized = String(value).replace(',', '.').replace(/[^\d.-]/g, '');
+    if (!normalized) return null;
+    const n = Number(normalized);
+    return Number.isFinite(n) ? n : null;
   }
 
   private parseOpeningHours(openingHoursString: string): Map<string, string[]> | null {
@@ -134,17 +190,39 @@ export class StaticExperiencesService {
       return url;
     };
 
+    const openingHours =
+      experience.opening_hours instanceof Map
+        ? Object.fromEntries(experience.opening_hours.entries())
+        : experience.opening_hours || null;
+
     return {
       domainProfile: {
         _id: experience._id,
+        slug: experience.slug || null,
         userId: '',
         domainDescription: experience.domain_description || '',
         domainProfilePictureUrl: buildFullUrl(experience.domain_profile_pic_url || experience.main_image),
         domainLogoUrl: buildFullUrl(experience.domain_logo_url),
+        mainImage: buildFullUrl(experience.main_image),
         colorCode: '#3A7B59',
         services: [],
         domainName: experience.domain_name || experience.name,
         siteWeb: experience.website || null,
+        phone: experience.phone || null,
+        cepages: experience.cepages || [],
+        couleurs: experience.couleurs || [],
+        languages: experience.languages || [],
+        informationsPratiques: experience.informationsPratiques || [],
+        classifications: experience.classifications || [],
+        paymentMethods: experience.paymentMethods || [],
+        prixMini: experience.prixMini ?? null,
+        prixMaxi: experience.prixMaxi ?? null,
+        openingHours:
+          openingHours && typeof openingHours === 'object' && Object.keys(openingHours).length
+            ? openingHours
+            : null,
+        producer: 'non-client',
+        staticExperienceId: experience._id,
       },
       location: {
         domainLatitude: experience.latitude || null,
