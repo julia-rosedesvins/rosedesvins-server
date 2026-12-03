@@ -22,6 +22,7 @@ import { WebModule } from './web/web.module';
 import { RegionsModule } from './regions/regions.module';
 import { StaticExperiencesModule } from './static-experiences/static-experiences.module';
 import { ExperienceCategoriesModule } from './experience-categories/experience-categories.module';
+import { VigneronDuMoisModule } from './vigneron-du-mois/vigneron-du-mois.module';
 import { NewsletterModule } from './newsletter/newsletter.module';
 import { MediaSyncModule } from './media-sync/media-sync.module';
 import { CitiesModule } from './cities/cities.module';
@@ -30,7 +31,7 @@ import { OutilModule } from './outil/outil.module';
 import { EmailTestModule } from './email-test/email-test.module';
 
 @Module({
-  imports: [CustomConfigModule, UsersModule, EmailModule, EmailTestModule, ContactDetailsModule, SubscriptionModule, DomainProfileModule, ConnectorModule, AvailabilityModule, NotificationPreferencesModule, PaymentMethodsModule, WidgetModule, UserBookingsModule, EventsModule, NotificationsModule, ScheduleModule.forRoot(), DashboardAnalyticsModule, SupportContactModule, WebModule, RegionsModule, StaticExperiencesModule, ExperienceCategoriesModule, NewsletterModule, MediaSyncModule, CitiesModule, StripeCheckoutModule, OutilModule],
+  imports: [CustomConfigModule, UsersModule, EmailModule, EmailTestModule, ContactDetailsModule, SubscriptionModule, DomainProfileModule, ConnectorModule, AvailabilityModule, NotificationPreferencesModule, PaymentMethodsModule, WidgetModule, UserBookingsModule, EventsModule, NotificationsModule, ScheduleModule.forRoot(), DashboardAnalyticsModule, SupportContactModule, WebModule, RegionsModule, StaticExperiencesModule, ExperienceCategoriesModule, VigneronDuMoisModule, NewsletterModule, MediaSyncModule, CitiesModule, StripeCheckoutModule, OutilModule],
   controllers: [AppController],
   providers: [AppService],
 })
