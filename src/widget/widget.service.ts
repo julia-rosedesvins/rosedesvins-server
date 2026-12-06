@@ -105,6 +105,8 @@ export class WidgetService {
         numberOfWinesTasted: service.numberOfWinesTasted,
         languagesOffered: (service.languagesOffered || []).filter((l: string) => l && l.trim().toLowerCase() !== 'autre'),
         isActive: service.isActive,
+        depositEnabled: (service as any).depositEnabled === true,
+        depositPercent: (service as any).depositPercent ?? null,
       },
       availability: availability ? {
         weeklyAvailability: availability.weeklyAvailability,

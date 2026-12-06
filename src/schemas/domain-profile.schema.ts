@@ -45,6 +45,12 @@ export class Service {
   @Prop({ default: true })
   stripeEnabled: boolean;
 
+  @Prop({ default: false })
+  depositEnabled: boolean;
+
+  @Prop({ required: false, min: 10, max: 100 })
+  depositPercent?: number;
+
   @Prop({ default: true })
   bookingRestrictionActive: boolean;
 

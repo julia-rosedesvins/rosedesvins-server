@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { ConfigService } from '@nestjs/config';
@@ -671,6 +671,8 @@ export class DomainProfileService {
       isActive: service.isActive,
       visibleOnPlatform: (service as any).visibleOnPlatform !== false,
       stripeEnabled: (service as any).stripeEnabled ?? true,
+      depositEnabled: (service as any).depositEnabled ?? false,
+      depositPercent: (service as any).depositPercent,
       // New booking settings fields
       bookingRestrictionActive: (service as any).bookingRestrictionActive ?? true,
       bookingRestrictionTime: (service as any).bookingRestrictionTime ?? 'last_minute',
@@ -888,6 +890,8 @@ export class DomainProfileService {
       multipleBookings?: boolean;
       hasCustomAvailability?: boolean;
       stripeEnabled?: boolean;
+      depositEnabled?: boolean;
+      depositPercent?: number | null;
       dateAvailability?: Array<{
         date: Date;
         enabled: boolean;
@@ -935,6 +939,23 @@ export class DomainProfileService {
     }
     if (bookingSettings.stripeEnabled !== undefined) {
       service.stripeEnabled = bookingSettings.stripeEnabled;
+    }
+    if (bookingSettings.depositEnabled !== undefined) {
+      service.depositEnabled = bookingSettings.depositEnabled;
+      if (!bookingSettings.depositEnabled) {
+        service.depositPercent = undefined;
+      }
+    }
+    if (bookingSettings.depositPercent !== undefined) {
+      if (bookingSettings.depositPercent === null) {
+        service.depositPercent = undefined;
+      } else {
+        const pct = Math.round(Number(bookingSettings.depositPercent));
+        if (Number.isNaN(pct) || pct < 10 || pct > 100) {
+          throw new BadRequestException('depositPercent must be between 10 and 100');
+        }
+        service.depositPercent = pct;
+      }
     }
 
     await domainProfile.save();

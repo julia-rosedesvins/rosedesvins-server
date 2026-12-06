@@ -785,6 +785,20 @@ export class DomainProfileController {
           type: 'boolean',
           description: 'Enable custom date-based availability for this service'
         },
+        stripeEnabled: {
+          type: 'boolean',
+          description: 'Enable Stripe online payment for this service'
+        },
+        depositEnabled: {
+          type: 'boolean',
+          description: 'Require a deposit percentage instead of full online payment'
+        },
+        depositPercent: {
+          type: 'number',
+          minimum: 10,
+          maximum: 100,
+          description: 'Deposit percentage of total (10-100)'
+        },
         dateAvailability: {
           type: 'array',
           description: 'Custom availability configuration for specific dates',
@@ -814,6 +828,8 @@ export class DomainProfileController {
       multipleBookings?: boolean;
       hasCustomAvailability?: boolean;
       stripeEnabled?: boolean;
+      depositEnabled?: boolean;
+      depositPercent?: number | null;
       dateAvailability?: Array<{
         date: string;
         enabled: boolean;
@@ -843,6 +859,16 @@ export class DomainProfileController {
         );
       }
 
+      if (bookingSettings.depositPercent !== undefined && bookingSettings.depositPercent !== null) {
+        const pct = Number(bookingSettings.depositPercent);
+        if (Number.isNaN(pct) || pct < 10 || pct > 100) {
+          throw new HttpException(
+            'depositPercent must be between 10 and 100',
+            HttpStatus.BAD_REQUEST,
+          );
+        }
+      }
+
       // Convert date strings to Date objects if dateAvailability is provided
       const processedBookingSettings: {
         bookingRestrictionActive?: boolean;
@@ -850,6 +876,8 @@ export class DomainProfileController {
         multipleBookings?: boolean;
         hasCustomAvailability?: boolean;
         stripeEnabled?: boolean;
+        depositEnabled?: boolean;
+        depositPercent?: number | null;
         dateAvailability?: Array<{
           date: Date;
           enabled: boolean;
@@ -866,6 +894,8 @@ export class DomainProfileController {
         multipleBookings: bookingSettings.multipleBookings,
         hasCustomAvailability: bookingSettings.hasCustomAvailability,
         ...(bookingSettings.stripeEnabled !== undefined && { stripeEnabled: bookingSettings.stripeEnabled }),
+        ...(bookingSettings.depositEnabled !== undefined && { depositEnabled: bookingSettings.depositEnabled }),
+        ...(bookingSettings.depositPercent !== undefined && { depositPercent: bookingSettings.depositPercent }),
         dateAvailability: bookingSettings.dateAvailability ? 
           bookingSettings.dateAvailability.map(dateConfig => ({
             date: new Date(dateConfig.date),
