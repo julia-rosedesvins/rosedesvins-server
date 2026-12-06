@@ -627,6 +627,7 @@ export class UsersService {
           startDate: currentDate,
           endDate: endDate,
           isActive: true,
+          subscriptionType: 'outil',
           notes: '',
         });
 

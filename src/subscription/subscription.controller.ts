@@ -10,6 +10,7 @@ import {
   GetAllSubscriptionsSchema,
   GetAllSubscriptionsDto
 } from '../validators/subscription.validators';
+import { SubscriptionType } from '../schemas/subscriptions.schema';
 
 @ApiTags('Subscription')
 @Controller('subscription')
@@ -47,7 +48,18 @@ export class SubscriptionController {
           example: 'Annual subscription for premium features',
           description: 'Optional admin notes about the subscription',
           maxLength: 500
-        }
+        },
+        subscriptionType: {
+          type: 'string',
+          enum: ['plateforme', 'outil'],
+          example: 'outil',
+          description: 'Subscription product type (Plateforme or Outil)',
+        },
+        isActive: {
+          type: 'boolean',
+          example: true,
+          description: 'Whether the subscription is active',
+        },
       },
       required: ['userId', 'startDate', 'endDate']
     }
@@ -62,7 +74,8 @@ export class SubscriptionController {
         startDate: new Date(subscriptionDto.startDate),
         endDate: new Date(subscriptionDto.endDate),
         notes: subscriptionDto.notes,
-        isActive: subscriptionDto.isActive
+        isActive: subscriptionDto.isActive,
+        subscriptionType: subscriptionDto.subscriptionType as SubscriptionType | undefined,
       };
 
       const result = await this.subscriptionService.createOrUpdateSubscription(admin.sub, subscriptionData);

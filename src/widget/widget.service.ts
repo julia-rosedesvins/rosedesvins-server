@@ -1,7 +1,7 @@
 import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
-import { Subscription } from '../schemas/subscriptions.schema';
+import { Subscription, SubscriptionType } from '../schemas/subscriptions.schema';
 import { DomainProfile } from '../schemas/domain-profile.schema';
 import { Availability } from '../schemas/availability.schema';
 import { PaymentMethods } from '../schemas/payment-methods.schema';
@@ -35,6 +35,12 @@ export class WidgetService {
 
     if (!subscription) {
       throw new BadRequestException('User subscription is not active');
+    }
+
+    if (subscription.subscriptionType === SubscriptionType.PLATEFORME) {
+      throw new BadRequestException(
+        'Widget embed is not available for Plateforme subscriptions',
+      );
     }
 
     // 2. Get domain profile with the specific service
@@ -80,6 +86,7 @@ export class WidgetService {
         startDate: subscription.startDate,
         endDate: subscription.endDate,
         isActive: subscription.isActive,
+        subscriptionType: subscription.subscriptionType ?? SubscriptionType.OUTIL,
       },
       domainProfile: {
         domainDescription: domainProfile.domainDescription,

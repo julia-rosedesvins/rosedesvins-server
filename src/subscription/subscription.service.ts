@@ -2,7 +2,7 @@ import { Injectable, NotFoundException, BadRequestException, UnauthorizedExcepti
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { Cron, CronExpression } from '@nestjs/schedule';
-import { Subscription } from '../schemas/subscriptions.schema';
+import { Subscription, SubscriptionType } from '../schemas/subscriptions.schema';
 import { User, UserRole, AccountStatus } from '../schemas/user.schema';
 import { EmailService } from '../email/email.service';
 
@@ -12,6 +12,7 @@ export interface CreateOrUpdateSubscriptionServiceDto {
   endDate: Date;
   notes?: string;
   isActive?: boolean;
+  subscriptionType?: SubscriptionType;
 }
 
 export interface GetAllSubscriptionsQueryDto {
@@ -107,6 +108,10 @@ export class SubscriptionService {
         adminId: adminId,
       };
 
+      if (subscriptionDto.subscriptionType !== undefined) {
+        updateData.subscriptionType = subscriptionDto.subscriptionType;
+      }
+
       // Handle isActive field - use provided value or keep existing, but default to true if deactivating
       if (subscriptionDto.isActive !== undefined) {
         updateData.isActive = subscriptionDto.isActive;
@@ -139,7 +144,8 @@ export class SubscriptionService {
         startDate: subscriptionDto.startDate,
         endDate: subscriptionDto.endDate,
         notes: subscriptionDto.notes,
-        isActive: subscriptionDto.isActive !== undefined ? subscriptionDto.isActive : true
+        isActive: subscriptionDto.isActive !== undefined ? subscriptionDto.isActive : true,
+        subscriptionType: subscriptionDto.subscriptionType ?? SubscriptionType.OUTIL,
       });
 
       const savedSubscription = await newSubscription.save();

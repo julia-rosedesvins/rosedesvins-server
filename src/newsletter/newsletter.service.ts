@@ -242,6 +242,7 @@ export class NewsletterService {
         startDate: currentDate,
         endDate: endDate,
         isActive: true,
+        subscriptionType: 'outil',
         notes: 'Default subscription created on approval',
       });
 

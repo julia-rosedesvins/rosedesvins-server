@@ -18,6 +18,10 @@ export const CreateOrUpdateSubscriptionSchema = z.object({
     .string()
     .max(500, 'Notes must not exceed 500 characters')
     .optional(),
+
+  subscriptionType: z
+    .enum(['plateforme', 'outil'])
+    .optional(),
   
   isActive: z
     .boolean()

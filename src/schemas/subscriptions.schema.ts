@@ -1,6 +1,11 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Document, Types } from 'mongoose';
 
+export enum SubscriptionType {
+  PLATEFORME = 'plateforme',
+  OUTIL = 'outil',
+}
+
 @Schema({
   timestamps: true,
 })
@@ -38,6 +43,14 @@ export class Subscription extends Document {
   isActive: boolean;
 
   @Prop({
+    type: String,
+    enum: Object.values(SubscriptionType),
+    default: SubscriptionType.OUTIL,
+    required: true,
+  })
+  subscriptionType: SubscriptionType;
+
+  @Prop({
     type: Types.ObjectId,
     ref: 'User',
     required: false,
@@ -66,5 +79,6 @@ export const SubscriptionSchema = SchemaFactory.createForClass(Subscription);
 SubscriptionSchema.index({ userId: 1 });
 SubscriptionSchema.index({ adminId: 1 });
 SubscriptionSchema.index({ isActive: 1 });
+SubscriptionSchema.index({ subscriptionType: 1 });
 SubscriptionSchema.index({ startDate: 1, endDate: 1 });
 SubscriptionSchema.index({ userId: 1, isActive: 1 });
