@@ -17,6 +17,19 @@ export class Service {
   @Prop({ required: true, min: 0 })
   pricePerPerson: number;
 
+  /** When true, use priceTiers (exactly 2 bands) instead of flat pricePerPerson alone. */
+  @Prop({ default: false })
+  priceTiersEnabled: boolean;
+
+  @Prop({
+    type: [{
+      upTo: { type: Number, required: true, min: 1 },
+      pricePerPerson: { type: Number, required: true, min: 0 },
+    }],
+    default: [],
+  })
+  priceTiers: { upTo: number; pricePerPerson: number }[];
+
   @Prop({ required: true, min: 1 })
   timeOfServiceInMinutes: number;
 

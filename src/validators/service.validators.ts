@@ -1,5 +1,18 @@
 import { z } from 'zod';
 
+const PriceTierItemSchema = z.object({
+  upTo: z.number().int().min(1),
+  pricePerPerson: z.number().min(0).max(10000),
+});
+
+/** Empty when tiers off; exactly 2 bands when enabled. */
+const PriceTierSchema = z
+  .array(PriceTierItemSchema)
+  .refine((tiers) => tiers.length === 0 || tiers.length === 2, {
+    message: 'priceTiers must be empty or contain exactly 2 tiers',
+  })
+  .optional();
+
 export const ServiceSchema = z.object({
   serviceName: z
     .string()
@@ -22,6 +35,9 @@ export const ServiceSchema = z.object({
     .number()
     .min(0, 'Price per person must be 0 or greater')
     .max(10000, 'Price per person must not exceed 10,000'),
+
+  priceTiersEnabled: z.boolean().optional().default(false),
+  priceTiers: PriceTierSchema,
   
   timeOfServiceInMinutes: z
     .number()
@@ -78,6 +94,9 @@ export const UpdateServiceSchema = z.object({
     .min(0, 'Price per person must be 0 or greater')
     .max(10000, 'Price per person must not exceed 10,000')
     .optional(),
+
+  priceTiersEnabled: z.boolean().optional(),
+  priceTiers: PriceTierSchema,
   
   timeOfServiceInMinutes: z
     .number()

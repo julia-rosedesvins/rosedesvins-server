@@ -7,6 +7,7 @@ import { DomainProfile } from '../schemas/domain-profile.schema';
 import { User, AccountStatus } from '../schemas/user.schema';
 import { Subscription } from '../schemas/subscriptions.schema';
 import { SupportContact } from '../schemas/support-contact.schema';
+import { computeBookingTotal } from '../common/utils/pricing.util';
 
 export type DashboardPeriod = 'week' | 'month' | 'year';
 
@@ -393,9 +394,14 @@ export class DashboardAnalyticsService {
           s._id?.toString() === booking.serviceId.toString(),
       );
 
-      if (service?.pricePerPerson != null) {
-        const totalParticipants = booking.participantsAdults + booking.participantsEnfants;
-        totalTurnover += totalParticipants * service.pricePerPerson;
+      if (typeof (booking as any).totalPrice === 'number') {
+        totalTurnover += (booking as any).totalPrice;
+      } else if (service) {
+        totalTurnover += computeBookingTotal(
+          service,
+          booking.participantsAdults,
+          booking.participantsEnfants || 0,
+        ).total;
       }
     }
 

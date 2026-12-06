@@ -9,7 +9,9 @@ import type { Stripe as StripeType } from 'stripe/cjs/stripe.core.js';
 import { Transaction, TransactionStatus } from '../schemas/transaction.schema';
 import { UserBooking } from '../schemas/user-bookings.schema';
 import { PaymentMethods } from '../schemas/payment-methods.schema';
+import { DomainProfile } from '../schemas/domain-profile.schema';
 import { UserBookingsService } from '../user-bookings/user-bookings.service';
+import { computeBookingTotal } from '../common/utils/pricing.util';
 
 export interface CreateCheckoutSessionDto {
   /** The booking _id (already created with status payment_pending) */
@@ -37,12 +39,42 @@ export class StripeCheckoutService {
     @InjectModel(Transaction.name) private transactionModel: Model<Transaction>,
     @InjectModel(UserBooking.name) private userBookingModel: Model<UserBooking>,
     @InjectModel(PaymentMethods.name) private paymentMethodsModel: Model<PaymentMethods>,
+    @InjectModel(DomainProfile.name) private domainProfileModel: Model<DomainProfile>,
     private configService: ConfigService,
     private userBookingsService: UserBookingsService,
   ) {
     const secretKey = this.configService.get<string>('STRIPE_SECRET_KEY');
     if (!secretKey) throw new Error('STRIPE_SECRET_KEY is not configured');
     this.stripe = new StripeLib(secretKey);
+  }
+
+  /** Server-side total + optional deposit → amount to charge online. */
+  private async resolveOnlineAmountEur(booking: UserBooking): Promise<number> {
+    const domainProfile = await this.domainProfileModel
+      .findOne({ userId: booking.userId })
+      .select('services')
+      .lean()
+      .exec();
+    const service =
+      domainProfile?.services?.find(
+        (s) => (s as any)._id?.toString() === booking.serviceId?.toString(),
+      ) || null;
+
+    const total =
+      typeof booking.totalPrice === 'number' && booking.totalPrice >= 0
+        ? booking.totalPrice
+        : computeBookingTotal(
+            service as any,
+            booking.participantsAdults,
+            booking.participantsEnfants || 0,
+          ).total;
+
+    const depositEnabled = (service as any)?.depositEnabled === true;
+    const pct = Number((service as any)?.depositPercent);
+    if (depositEnabled && !Number.isNaN(pct) && pct >= 10 && pct < 100) {
+      return Math.round(total * pct) / 100;
+    }
+    return total;
   }
 
   /**
@@ -77,7 +109,6 @@ export class StripeCheckoutService {
     const {
       bookingId,
       vendorUserId,
-      amountEur,
       successUrl,
       cancelUrl,
       customerEmail,
@@ -93,7 +124,8 @@ export class StripeCheckoutService {
     // 2. Get vendor stripe account
     const stripeAccountId = await this.getVendorStripeAccountId(vendorUserId);
 
-    // 3. Convert amount to cents
+    // 3. Server-authoritative charge amount (tiered total ± deposit)
+    const amountEur = await this.resolveOnlineAmountEur(booking);
     const amountCents = Math.round(amountEur * 100);
     if (amountCents <= 0) throw new BadRequestException('Amount must be greater than 0');
 
@@ -326,7 +358,6 @@ export class StripeCheckoutService {
     const {
       bookingId,
       vendorUserId,
-      amountEur,
       customerEmail,
       serviceName,
       participantsAdults = 0,
@@ -337,6 +368,7 @@ export class StripeCheckoutService {
     if (!booking || booking.isDeleted) throw new NotFoundException('Booking not found');
 
     const stripeAccountId = await this.getVendorStripeAccountId(vendorUserId);
+    const amountEur = await this.resolveOnlineAmountEur(booking);
     const amountCents = Math.round(amountEur * 100);
     if (amountCents <= 0) throw new BadRequestException('Amount must be greater than 0');
 

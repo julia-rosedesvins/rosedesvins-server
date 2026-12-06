@@ -467,6 +467,8 @@ export class DomainProfileService {
           description: serviceObj.description,
           numberOfPeople: serviceObj.numberOfPeople,
           pricePerPerson: serviceObj.pricePerPerson,
+          priceTiersEnabled: serviceObj.priceTiersEnabled === true,
+          priceTiers: Array.isArray(serviceObj.priceTiers) ? serviceObj.priceTiers : [],
           timeOfServiceInMinutes: serviceObj.timeOfServiceInMinutes,
           numberOfWinesTasted: serviceObj.numberOfWinesTasted,
           languagesOffered: serviceObj.languagesOffered,
@@ -626,6 +628,11 @@ export class DomainProfileService {
       description: serviceData.serviceDescription,
       numberOfPeople: serviceData.numberOfPeople,
       pricePerPerson: serviceData.pricePerPerson,
+      priceTiersEnabled: serviceData.priceTiersEnabled === true,
+      priceTiers:
+        serviceData.priceTiersEnabled === true && Array.isArray(serviceData.priceTiers)
+          ? serviceData.priceTiers
+          : [],
       timeOfServiceInMinutes: serviceData.timeOfServiceInMinutes,
       numberOfWinesTasted: serviceData.numberOfWinesTasted,
       languagesOffered: serviceData.languagesOffered,
@@ -674,6 +681,8 @@ export class DomainProfileService {
       serviceDescription: service.description,
       numberOfPeople: service.numberOfPeople,
       pricePerPerson: service.pricePerPerson,
+      priceTiersEnabled: (service as any).priceTiersEnabled === true,
+      priceTiers: Array.isArray((service as any).priceTiers) ? (service as any).priceTiers : [],
       timeOfServiceInMinutes: service.timeOfServiceInMinutes,
       numberOfWinesTasted: service.numberOfWinesTasted,
       languagesOffered: service.languagesOffered,
@@ -752,6 +761,17 @@ export class DomainProfileService {
     }
     if (updateData.pricePerPerson !== undefined) {
       mappedUpdateData.pricePerPerson = updateData.pricePerPerson;
+    }
+    if (updateData.priceTiersEnabled !== undefined) {
+      mappedUpdateData.priceTiersEnabled = updateData.priceTiersEnabled === true;
+      if (!mappedUpdateData.priceTiersEnabled) {
+        mappedUpdateData.priceTiers = [];
+      }
+    }
+    if (updateData.priceTiers !== undefined) {
+      mappedUpdateData.priceTiers = Array.isArray(updateData.priceTiers)
+        ? updateData.priceTiers
+        : [];
     }
     if (updateData.timeOfServiceInMinutes !== undefined) {
       mappedUpdateData.timeOfServiceInMinutes = updateData.timeOfServiceInMinutes;
@@ -1091,6 +1111,8 @@ export class DomainProfileService {
           serviceDescription: service.description,
           numberOfPeople: service.numberOfPeople,
           pricePerPerson: service.pricePerPerson,
+          priceTiersEnabled: service.priceTiersEnabled === true,
+          priceTiers: Array.isArray(service.priceTiers) ? service.priceTiers : [],
           timeOfServiceInMinutes: service.timeOfServiceInMinutes,
           numberOfWinesTasted: service.numberOfWinesTasted,
           languagesOffered: service.languagesOffered,

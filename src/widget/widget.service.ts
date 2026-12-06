@@ -101,6 +101,8 @@ export class WidgetService {
         description: service.description,
         numberOfPeople: service.numberOfPeople,
         pricePerPerson: service.pricePerPerson,
+        priceTiersEnabled: (service as any).priceTiersEnabled === true,
+        priceTiers: Array.isArray((service as any).priceTiers) ? (service as any).priceTiers : [],
         timeOfServiceInMinutes: service.timeOfServiceInMinutes,
         numberOfWinesTasted: service.numberOfWinesTasted,
         languagesOffered: (service.languagesOffered || []).filter((l: string) => l && l.trim().toLowerCase() !== 'autre'),

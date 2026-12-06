@@ -11,6 +11,7 @@ import { PaymentMethods } from '../schemas/payment-methods.schema';
 import { ConfigService } from '@nestjs/config';
 import { EmailService, EmailJob } from '../email/email.service';
 import { TemplateService } from '../email/template.service';
+import { computeBookingTotal, formatEuroTotal } from '../common/utils/pricing.util';
 
 // Notification timing constants
 const NOTIFICATION_OPTIONS = {
@@ -385,7 +386,14 @@ export class NotificationsService {
                 participantsChildren: booking.participantsEnfants || 0,
                 selectedLanguage: this.getLanguageInFrench(booking.selectedLanguage),
                 numberOfWinesTasted: service?.numberOfWinesTasted || 3,
-                totalPrice: service?.pricePerPerson ? `${service.pricePerPerson * (booking.participantsAdults + booking.participantsEnfants || 0)}€` : '0€',
+                totalPrice: formatEuroTotal(
+                    (booking as any).totalPrice ??
+                        computeBookingTotal(
+                            service as any,
+                            booking.participantsAdults,
+                            booking.participantsEnfants || 0,
+                        ).total,
+                ),
                 paymentMethod: paymentMethod,
                 frontendUrl: frontendUrl,
                 appLogoUrl: this.getAppLogoUrl(),
@@ -509,7 +517,14 @@ export class NotificationsService {
                 participantsChildren: booking.participantsEnfants || 0,
                 selectedLanguage: this.getLanguageInFrench(booking.selectedLanguage),
                 numberOfWinesTasted: service?.numberOfWinesTasted || 3,
-                totalPrice: service?.pricePerPerson ? `${service.pricePerPerson * (booking.participantsAdults + booking.participantsEnfants || 0)}€` : '0€',
+                totalPrice: formatEuroTotal(
+                    (booking as any).totalPrice ??
+                        computeBookingTotal(
+                            service as any,
+                            booking.participantsAdults,
+                            booking.participantsEnfants || 0,
+                        ).total,
+                ),
                 paymentMethod: paymentMethod,
                 frontendUrl: frontendUrl,
                 appLogoUrl: this.getAppLogoUrl(),

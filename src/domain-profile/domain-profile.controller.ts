@@ -492,10 +492,25 @@ export class DomainProfileController {
       const userId = user.sub;
 
       // Parse numeric fields from FormData strings
+      let priceTiers: Array<{ upTo: number; pricePerPerson: number }> | undefined;
+      if (serviceData.priceTiers) {
+        try {
+          priceTiers =
+            typeof serviceData.priceTiers === 'string'
+              ? JSON.parse(serviceData.priceTiers)
+              : serviceData.priceTiers;
+        } catch {
+          priceTiers = undefined;
+        }
+      }
+
       const parsedServiceData = {
         ...serviceData,
         numberOfPeople: serviceData.numberOfPeople,
         pricePerPerson: parseFloat(serviceData.pricePerPerson),
+        priceTiersEnabled:
+          serviceData.priceTiersEnabled === 'true' || serviceData.priceTiersEnabled === true,
+        ...(priceTiers !== undefined && { priceTiers }),
         timeOfServiceInMinutes: parseInt(serviceData.timeOfServiceInMinutes),
         numberOfWinesTasted: parseInt(serviceData.numberOfWinesTasted),
         isActive: serviceData.isActive === 'true' || serviceData.isActive === true,
@@ -611,11 +626,28 @@ export class DomainProfileController {
         throw new HttpException('Invalid service index', HttpStatus.BAD_REQUEST);
       }
 
+      let priceTiers: Array<{ upTo: number; pricePerPerson: number }> | undefined;
+      if (serviceData.priceTiers !== undefined) {
+        try {
+          priceTiers =
+            typeof serviceData.priceTiers === 'string'
+              ? JSON.parse(serviceData.priceTiers)
+              : serviceData.priceTiers;
+        } catch {
+          priceTiers = [];
+        }
+      }
+
       // Parse numeric fields from FormData strings
       const parsedServiceData = {
         ...serviceData,
         numberOfPeople: serviceData.numberOfPeople || undefined,
         pricePerPerson: serviceData.pricePerPerson ? parseFloat(serviceData.pricePerPerson) : undefined,
+        ...(serviceData.priceTiersEnabled !== undefined && {
+          priceTiersEnabled:
+            serviceData.priceTiersEnabled === 'true' || serviceData.priceTiersEnabled === true,
+        }),
+        ...(priceTiers !== undefined && { priceTiers }),
         timeOfServiceInMinutes: serviceData.timeOfServiceInMinutes ? parseInt(serviceData.timeOfServiceInMinutes) : undefined,
         numberOfWinesTasted: serviceData.numberOfWinesTasted ? parseInt(serviceData.numberOfWinesTasted) : undefined,
         category: serviceData.category || undefined,

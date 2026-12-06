@@ -21,6 +21,7 @@ import { TemplateService } from '../email/template.service';
 import { ConnectorService } from '../connector/connector.service';
 import { GoogleEventsApiService } from './utils/google-events-apis.utils';
 import { EventsService } from '../events/events.service';
+import { computeBookingTotal, formatEuroTotal } from '../common/utils/pricing.util';
 
 const dav = require('dav');
 
@@ -496,6 +497,12 @@ export class UserBookingsService {
         maxParticipants,
       });
 
+      const priced = computeBookingTotal(
+        service,
+        createBookingDto.participantsAdults,
+        createBookingDto.participantsEnfants || 0,
+      );
+
       const bookingData: Record<string, unknown> = {
         userId: userObjectId,
         serviceId: serviceObjectId,
@@ -503,6 +510,8 @@ export class UserBookingsService {
         bookingTime: createBookingDto.bookingTime,
         participantsAdults: createBookingDto.participantsAdults,
         participantsEnfants: createBookingDto.participantsEnfants,
+        appliedPricePerPerson: priced.pricePerPerson,
+        totalPrice: priced.total,
         selectedLanguage: createBookingDto.selectedLanguage,
         userContactFirstname: createBookingDto.userContactFirstname,
         userContactLastname: createBookingDto.userContactLastname,
@@ -636,7 +645,7 @@ export class UserBookingsService {
             domainLogoUrl: domainProfile?.domainLogoUrl || this.getAppLogoUrl(),
             serviceName: service?.name || 'Visite de cave et dégustation de vins',
             serviceDescription: service?.description || 'Une expérience unique avec la visite libre de notre cave troglodytique sculptée, suivie d\'une dégustation commentée de 5 vins dans notre caveau à l\'ambiance feutrée, éclairé à la bougie.',
-            totalPrice: service?.pricePerPerson ? `${service.pricePerPerson * createBookingDto.participantsAdults} €` : '0 €',
+            totalPrice: formatEuroTotal(savedBooking.totalPrice ?? priced.total),
             paymentMethod: formattedPaymentMethods,
             frontendUrl: this.getFrontendBaseUrl(),
             appLogoUrl: this.getAppLogoUrl(),
@@ -733,9 +742,14 @@ export class UserBookingsService {
           : this.getAppLogoUrl(),
         serviceName: service?.name || 'Visite de cave et dégustation de vins',
         serviceDescription: (service as any)?.description || '',
-        totalPrice: (service as any)?.pricePerPerson
-          ? `${(service as any).pricePerPerson * booking.participantsAdults} €`
-          : '0 €',
+        totalPrice: formatEuroTotal(
+          (booking as any).totalPrice ??
+            computeBookingTotal(
+              service as any,
+              booking.participantsAdults,
+              booking.participantsEnfants || 0,
+            ).total,
+        ),
         paymentMethod: formattedPaymentMethods,
         frontendUrl: this.getFrontendBaseUrl(),
         appLogoUrl: this.getAppLogoUrl(),
@@ -1067,6 +1081,9 @@ export class UserBookingsService {
     numberOfPeople?: string;
     multipleBookings?: boolean;
     bloqueCreneau?: boolean;
+    pricePerPerson?: number;
+    priceTiersEnabled?: boolean;
+    priceTiers?: Array<{ upTo: number; pricePerPerson: number }>;
     hasCustomAvailability?: boolean;
     dateAvailability?: Array<{
       date: Date;
@@ -1612,6 +1629,15 @@ export class UserBookingsService {
       if (updateData.participantsEnfants !== undefined) {
         updateFields.participantsEnfants = updateData.participantsEnfants;
       }
+      if (
+        updateData.participantsAdults !== undefined ||
+        updateData.participantsEnfants !== undefined ||
+        updateData.serviceId !== undefined
+      ) {
+        const priced = computeBookingTotal(service, nextAdults || 0, nextChildren || 0);
+        updateFields.appliedPricePerPerson = priced.pricePerPerson;
+        updateFields.totalPrice = priced.total;
+      }
       if (updateData.selectedLanguage) {
         updateFields.selectedLanguage = updateData.selectedLanguage;
       }
@@ -1770,7 +1796,14 @@ export class UserBookingsService {
             domainLogoUrl: domainProfile?.domainLogoUrl || this.getAppLogoUrl(),
             serviceName: service?.name || 'Visite de cave et dégustation de vins',
             serviceDescription: service?.description || 'Une expérience unique avec la visite libre de notre cave troglodytique sculptée, suivie d\'une dégustation commentée de 5 vins dans notre caveau à l\'ambiance feutrée, éclairé à la bougie.',
-            totalPrice: service?.pricePerPerson ? `${service.pricePerPerson * updatedBooking.participantsAdults} €` : '0 €',
+            totalPrice: formatEuroTotal(
+              (updatedBooking as any).totalPrice ??
+                computeBookingTotal(
+                  service as any,
+                  updatedBooking.participantsAdults,
+                  updatedBooking.participantsEnfants || 0,
+                ).total,
+            ),
             paymentMethod: formattedPaymentMethods,
             frontendUrl: this.getFrontendBaseUrl(),
             appLogoUrl: this.getAppLogoUrl(),
@@ -2245,7 +2278,14 @@ export class UserBookingsService {
             domainLogoUrl: domainProfile?.domainLogoUrl || this.getAppLogoUrl(),
             serviceName: service?.name || 'Visite de cave et dégustation de vins',
             serviceDescription: service?.description || 'Une expérience unique avec la visite libre de notre cave troglodytique sculptée, suivie d\'une dégustation commentée de 5 vins dans notre caveau à l\'ambiance feutrée, éclairé à la bougie.',
-            totalPrice: service?.pricePerPerson ? `${service.pricePerPerson * booking.participantsAdults} €` : '0 €',
+            totalPrice: formatEuroTotal(
+              (booking as any).totalPrice ??
+                computeBookingTotal(
+                  service as any,
+                  booking.participantsAdults,
+                  booking.participantsEnfants || 0,
+                ).total,
+            ),
             paymentMethod: formattedPaymentMethods,
             frontendUrl: this.getFrontendBaseUrl(),
             appLogoUrl: this.getAppLogoUrl(),

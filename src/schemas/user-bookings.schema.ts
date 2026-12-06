@@ -103,6 +103,14 @@ export class UserBooking extends Document {
   })
   participantsEnfants: number;
 
+  /** Snapshot: €/person rate applied at booking time (tier-resolved). */
+  @Prop({ required: false, min: 0 })
+  appliedPricePerPerson?: number;
+
+  /** Snapshot: total charge in euros (adults × appliedPricePerPerson). */
+  @Prop({ required: false, min: 0 })
+  totalPrice?: number;
+
   @Prop({ 
     required: true, 
     trim: true 
