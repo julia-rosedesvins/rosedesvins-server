@@ -39,6 +39,7 @@ export interface DashboardAnalytics {
     eventName: string;
     customerEmail: string;
     phoneNo: string;
+    domainName?: string | null;
   }[];
 }
 
@@ -50,6 +51,7 @@ interface NextReservation {
   eventName: string;
   customerEmail: string;
   phoneNo: string;
+  domainName?: string | null;
 }
 
 interface AdminAnalytics {
@@ -97,16 +99,31 @@ export class DashboardAnalyticsService {
     period: DashboardPeriod = 'year',
     bookingSources?: BookingSourceOption[],
   ): Promise<DashboardAnalytics> {
-    const userObjectId = new Types.ObjectId(userId);
+    return this.buildDashboardAnalytics(new Types.ObjectId(userId), period, bookingSources);
+  }
+
+  /** Platform-wide booking overview for super admin (all vendors). */
+  async getPlatformDashboardAnalytics(
+    period: DashboardPeriod = 'year',
+    bookingSources?: BookingSourceOption[],
+  ): Promise<DashboardAnalytics> {
+    return this.buildDashboardAnalytics(null, period, bookingSources);
+  }
+
+  private async buildDashboardAnalytics(
+    userId: Types.ObjectId | null,
+    period: DashboardPeriod,
+    bookingSources?: BookingSourceOption[],
+  ): Promise<DashboardAnalytics> {
     const { startDate, endDate } = this.getPeriodRange(period);
     const bookingSourceMatch = buildBookingSourceMatch(bookingSources);
 
     const [reservations, visitors, turnover, bookingChart, nextReservations] = await Promise.all([
-      this.getReservationsInRange(userObjectId, startDate, endDate, bookingSourceMatch),
-      this.getVisitors(userObjectId, startDate, endDate, bookingSourceMatch),
-      this.calculateTurnover(userObjectId, startDate, endDate, bookingSourceMatch),
-      this.getBookingChartSeries(userObjectId, period, startDate, endDate, bookingSourceMatch),
-      this.getNextReservations(userObjectId, bookingSourceMatch),
+      this.getReservationsInRange(userId, startDate, endDate, bookingSourceMatch),
+      this.getVisitors(userId, startDate, endDate, bookingSourceMatch),
+      this.calculateTurnover(userId, startDate, endDate, bookingSourceMatch),
+      this.getBookingChartSeries(userId, period, startDate, endDate, bookingSourceMatch),
+      this.getNextReservations(userId, bookingSourceMatch),
     ]);
 
     // Cap at 100%: reservations should not exceed visitors in a valid funnel.
@@ -124,6 +141,10 @@ export class DashboardAnalyticsService {
       bookingsByMonth: bookingChart,
       nextReservations,
     };
+  }
+
+  private userMatch(userId: Types.ObjectId | null): Record<string, unknown> {
+    return userId ? { userId } : {};
   }
 
   private getPeriodRange(period: DashboardPeriod): { startDate: Date; endDate: Date } {
@@ -159,7 +180,7 @@ export class DashboardAnalyticsService {
   }
 
   private async getBookingCountsByDay(
-    userId: Types.ObjectId,
+    userId: Types.ObjectId | null,
     startDate: Date,
     endDate: Date,
     bookingSourceMatch: Record<string, unknown>,
@@ -167,7 +188,7 @@ export class DashboardAnalyticsService {
     const aggregated = await this.userBookingModel.aggregate<{ _id: string; count: number }>([
       {
         $match: {
-          userId,
+          ...this.userMatch(userId),
           bookingDate: { $gte: startDate, $lte: endDate },
           bookingStatus: { $in: ACTIVE_BOOKING_STATUSES },
           isDeleted: { $ne: true },
@@ -195,7 +216,7 @@ export class DashboardAnalyticsService {
   }
 
   private async getBookingChartSeries(
-    userId: Types.ObjectId,
+    userId: Types.ObjectId | null,
     period: DashboardPeriod,
     startDate: Date,
     endDate: Date,
@@ -233,7 +254,7 @@ export class DashboardAnalyticsService {
   }
 
   private async getYearlyChartSeries(
-    userId: Types.ObjectId,
+    userId: Types.ObjectId | null,
     startDate: Date,
     endDate: Date,
     bookingSourceMatch: Record<string, unknown>,
@@ -241,7 +262,7 @@ export class DashboardAnalyticsService {
     const aggregated = await this.userBookingModel.aggregate<{ _id: number; count: number }>([
       {
         $match: {
-          userId,
+          ...this.userMatch(userId),
           bookingDate: { $gte: startDate, $lte: endDate },
           bookingStatus: { $in: ACTIVE_BOOKING_STATUSES },
           isDeleted: { $ne: true },
@@ -268,13 +289,13 @@ export class DashboardAnalyticsService {
   }
 
   private async getReservationsInRange(
-    userId: Types.ObjectId,
+    userId: Types.ObjectId | null,
     startDate: Date,
     endDate: Date,
     bookingSourceMatch: Record<string, unknown>,
   ): Promise<number> {
     return this.userBookingModel.countDocuments({
-      userId,
+      ...this.userMatch(userId),
       bookingDate: {
         $gte: startDate,
         $lte: endDate,
@@ -290,7 +311,7 @@ export class DashboardAnalyticsService {
    * scheduled in the selected period (bookingDate, not createdAt).
    */
   private async getVisitors(
-    userId: Types.ObjectId,
+    userId: Types.ObjectId | null,
     startDate: Date,
     endDate: Date,
     bookingSourceMatch: Record<string, unknown>,
@@ -298,7 +319,7 @@ export class DashboardAnalyticsService {
     const aggregated = await this.userBookingModel.aggregate<{ total: number }>([
       {
         $match: {
-          userId,
+          ...this.userMatch(userId),
           bookingDate: { $gte: startDate, $lte: endDate },
           bookingStatus: { $in: ACTIVE_BOOKING_STATUSES },
           isDeleted: { $ne: true },
@@ -319,20 +340,14 @@ export class DashboardAnalyticsService {
   }
 
   private async calculateTurnover(
-    userId: Types.ObjectId,
+    userId: Types.ObjectId | null,
     startDate: Date,
     endDate: Date,
     bookingSourceMatch: Record<string, unknown>,
   ): Promise<number> {
-    const domainProfile = await this.domainProfileModel.findOne({ userId }).exec();
-
-    if (!domainProfile?.services?.length) {
-      return 0;
-    }
-
     const bookings = await this.userBookingModel
       .find({
-        userId,
+        ...this.userMatch(userId),
         bookingDate: {
           $gte: startDate,
           $lte: endDate,
@@ -343,9 +358,36 @@ export class DashboardAnalyticsService {
       })
       .exec();
 
+    if (bookings.length === 0) {
+      return 0;
+    }
+
+    // Load domain profiles for the booking vendors (one for user scope, many for platform)
+    const profileQuery = userId
+      ? { userId }
+      : {
+          userId: {
+            $in: [...new Set(bookings.map((b) => b.userId.toString()))].map(
+              (id) => new Types.ObjectId(id),
+            ),
+          },
+        };
+
+    const domainProfiles = await this.domainProfileModel.find(profileQuery).exec();
+    if (!domainProfiles.length) {
+      return 0;
+    }
+
+    const profilesByUserId = new Map(
+      domainProfiles.map((profile) => [profile.userId.toString(), profile]),
+    );
+
     let totalTurnover = 0;
 
     for (const booking of bookings) {
+      const domainProfile = profilesByUserId.get(booking.userId.toString());
+      if (!domainProfile?.services?.length) continue;
+
       const service = domainProfile.services.find(
         (s: { _id?: Types.ObjectId; pricePerPerson?: number }) =>
           s._id?.toString() === booking.serviceId.toString(),
@@ -361,14 +403,14 @@ export class DashboardAnalyticsService {
   }
 
   private async getNextReservations(
-    userId: Types.ObjectId,
+    userId: Types.ObjectId | null,
     bookingSourceMatch: Record<string, unknown>,
   ): Promise<NextReservation[]> {
     const currentDate = new Date();
 
     const upcomingBookings = await this.userBookingModel
       .find({
-        userId,
+        ...this.userMatch(userId),
         bookingDate: { $gte: currentDate },
         bookingStatus: { $in: ['pending', 'confirmed'] },
         isDeleted: { $ne: true },
@@ -379,6 +421,19 @@ export class DashboardAnalyticsService {
       .exec();
 
     const nextReservations: NextReservation[] = [];
+
+    const userIds = [...new Set(upcomingBookings.map((b) => b.userId.toString()))];
+    const users =
+      userIds.length > 0
+        ? await this.userModel
+            .find({ _id: { $in: userIds.map((id) => new Types.ObjectId(id)) } })
+            .select('domainName')
+            .lean()
+            .exec()
+        : [];
+    const domainNameByUserId = new Map(
+      users.map((u) => [String(u._id), (u as { domainName?: string }).domainName || null]),
+    );
 
     for (const booking of upcomingBookings) {
       let eventName = 'Unknown Event';
@@ -404,6 +459,7 @@ export class DashboardAnalyticsService {
         eventName,
         customerEmail: booking.customerEmail,
         phoneNo: booking.phoneNo,
+        domainName: domainNameByUserId.get(booking.userId.toString()) ?? null,
       });
     }
 

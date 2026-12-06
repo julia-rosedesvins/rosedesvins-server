@@ -92,4 +92,56 @@ export class DashboardAnalyticsController {
       data: analytics,
     };
   }
+
+  @Get('admin/bookings')
+  @UseGuards(AdminGuard)
+  @ApiOperation({
+    summary: 'Get platform-wide booking analytics (all vendors)',
+  })
+  @ApiBearerAuth('admin-token')
+  @ApiQuery({
+    name: 'period',
+    required: false,
+    enum: ['week', 'month', 'year'],
+    description: 'Time period for KPI metrics (filtered by scheduled booking date)',
+  })
+  @ApiQuery({
+    name: 'bookingSources',
+    required: false,
+    type: String,
+    description:
+      'Comma-separated booking sources to include (manual, widget, platform). Omit or include all 3 to disable filtering (includes legacy bookings with no bookingSource).',
+  })
+  async getAdminBookingAnalytics(
+    @CurrentAdmin() admin: unknown,
+    @Query('period') period?: string,
+    @Query('bookingSources') bookingSourcesParam?: string,
+  ): Promise<{
+    success: boolean;
+    message: string;
+    data: DashboardAnalytics;
+  }> {
+    const normalizedPeriod: DashboardPeriod =
+      period === 'week' || period === 'month' || period === 'year' ? period : 'year';
+
+    const bookingSources: BookingSourceOption[] | undefined = bookingSourcesParam
+      ? bookingSourcesParam
+          .split(',')
+          .map((s) => s.trim())
+          .filter((s): s is BookingSourceOption =>
+            (BOOKING_SOURCE_OPTIONS as readonly string[]).includes(s),
+          )
+      : undefined;
+
+    const analytics = await this.dashboardAnalyticsService.getPlatformDashboardAnalytics(
+      normalizedPeriod,
+      bookingSources,
+    );
+
+    return {
+      success: true,
+      message: 'Platform booking analytics retrieved successfully',
+      data: analytics,
+    };
+  }
 }
