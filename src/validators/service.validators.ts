@@ -45,7 +45,11 @@ export const ServiceSchema = z.object({
   
   isActive: z
     .boolean()
-    .default(true)
+    .default(true),
+
+  visibleOnPlatform: z
+    .boolean()
+    .default(true),
 });
 
 export const UpdateServiceSchema = z.object({
@@ -100,7 +104,11 @@ export const UpdateServiceSchema = z.object({
   
   isActive: z
     .boolean()
-    .optional()
+    .optional(),
+
+  visibleOnPlatform: z
+    .boolean()
+    .optional(),
 });
 
 export type CreateServiceDto = z.infer<typeof ServiceSchema>;

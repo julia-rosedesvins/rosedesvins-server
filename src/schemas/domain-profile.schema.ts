@@ -40,6 +40,9 @@ export class Service {
   isActive: boolean;
 
   @Prop({ default: true })
+  visibleOnPlatform: boolean;
+
+  @Prop({ default: true })
   stripeEnabled: boolean;
 
   @Prop({ default: true })
@@ -155,4 +158,5 @@ export const DomainProfileSchema = SchemaFactory.createForClass(DomainProfile);
 // Indexes
 DomainProfileSchema.index({ userId: 1 });
 DomainProfileSchema.index({ 'services.isActive': 1 });
+DomainProfileSchema.index({ 'services.visibleOnPlatform': 1 });
 DomainProfileSchema.index({ createdAt: -1 });

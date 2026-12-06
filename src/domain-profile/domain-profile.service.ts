@@ -47,7 +47,14 @@ export interface CreateOrUpdateDomainProfileServiceDto {
     languagesOffered: string[];
     serviceBannerUrl?: string;
     isActive: boolean;
+    visibleOnPlatform?: boolean;
   }>;
+}
+
+/** Platform discovery: live and visible. Missing visibleOnPlatform counts as visible. */
+function isPlatformListableService(service: { isActive?: boolean; visibleOnPlatform?: boolean } | null | undefined): boolean {
+  if (!service) return false;
+  return service.isActive !== false && service.visibleOnPlatform !== false;
 }
 
 @Injectable()
@@ -445,27 +452,30 @@ export class DomainProfileService {
       this.hasActiveSubscriptionForUser(userId),
     ]);
 
-    // Map services with full URLs for service banners
-    const servicesWithFullUrls = domainProfile.services.map(service => {
-      const serviceObj = service['_doc'] || service;
-      return {
-        _id: serviceObj._id,
-        name: serviceObj.name,
-        description: serviceObj.description,
-        numberOfPeople: serviceObj.numberOfPeople,
-        pricePerPerson: serviceObj.pricePerPerson,
-        timeOfServiceInMinutes: serviceObj.timeOfServiceInMinutes,
-        numberOfWinesTasted: serviceObj.numberOfWinesTasted,
-        languagesOffered: serviceObj.languagesOffered,
-        serviceBannerUrl: this.buildFullMediaUrl(serviceObj.serviceBannerUrl),
-        isActive: serviceObj.isActive,
-        bookingRestrictionActive: serviceObj.bookingRestrictionActive,
-        bookingRestrictionTime: serviceObj.bookingRestrictionTime,
-        multipleBookings: serviceObj.multipleBookings,
-        hasCustomAvailability: serviceObj.hasCustomAvailability,
-        dateAvailability: serviceObj.dateAvailability
-      };
-    });
+    // Map services with full URLs; omit inactive / platform-hidden for public platform reads
+    const servicesWithFullUrls = domainProfile.services
+      .map(service => {
+        const serviceObj = service['_doc'] || service;
+        return {
+          _id: serviceObj._id,
+          name: serviceObj.name,
+          description: serviceObj.description,
+          numberOfPeople: serviceObj.numberOfPeople,
+          pricePerPerson: serviceObj.pricePerPerson,
+          timeOfServiceInMinutes: serviceObj.timeOfServiceInMinutes,
+          numberOfWinesTasted: serviceObj.numberOfWinesTasted,
+          languagesOffered: serviceObj.languagesOffered,
+          serviceBannerUrl: this.buildFullMediaUrl(serviceObj.serviceBannerUrl),
+          isActive: serviceObj.isActive,
+          visibleOnPlatform: serviceObj.visibleOnPlatform !== false,
+          bookingRestrictionActive: serviceObj.bookingRestrictionActive,
+          bookingRestrictionTime: serviceObj.bookingRestrictionTime,
+          multipleBookings: serviceObj.multipleBookings,
+          hasCustomAvailability: serviceObj.hasCustomAvailability,
+          dateAvailability: serviceObj.dateAvailability
+        };
+      })
+      .filter((service) => isPlatformListableService(service));
 
     return {
       domainProfile: {
@@ -611,7 +621,9 @@ export class DomainProfileService {
       languagesOffered: serviceData.languagesOffered,
       category: serviceData.category || null,
       serviceBannerUrl: serviceBannerUrl,
-      isActive: serviceData.isActive,
+      isActive: serviceData.isActive !== undefined ? serviceData.isActive : true,
+      visibleOnPlatform:
+        serviceData.visibleOnPlatform !== undefined ? serviceData.visibleOnPlatform : true,
       bookingRestrictionActive: true,
       bookingRestrictionTime: 'last_minute',
     };
@@ -657,6 +669,7 @@ export class DomainProfileService {
       category: service.category,
       serviceBannerUrl: service.serviceBannerUrl,
       isActive: service.isActive,
+      visibleOnPlatform: (service as any).visibleOnPlatform !== false,
       stripeEnabled: (service as any).stripeEnabled ?? true,
       // New booking settings fields
       bookingRestrictionActive: (service as any).bookingRestrictionActive ?? true,
@@ -740,6 +753,9 @@ export class DomainProfileService {
     if (updateData.isActive !== undefined) {
       mappedUpdateData.isActive = updateData.isActive;
     }
+    if (updateData.visibleOnPlatform !== undefined) {
+      mappedUpdateData.visibleOnPlatform = updateData.visibleOnPlatform;
+    }
 
     console.log('Mapped update data for database:', JSON.stringify(mappedUpdateData, null, 2));
 
@@ -814,6 +830,36 @@ export class DomainProfileService {
     
     await domainProfile.save();
     
+    const updatedProfile = await this.domainProfileModel
+      .findById(domainProfile._id)
+      .populate('userId', 'firstName lastName email domainName')
+      .exec();
+
+    if (!updatedProfile) {
+      throw new NotFoundException('Failed to retrieve updated domain profile');
+    }
+
+    return updatedProfile;
+  }
+
+  async toggleServicePlatformVisibility(userId: string, serviceIndex: number): Promise<DomainProfile> {
+    const userObjectId = new Types.ObjectId(userId);
+
+    const domainProfile = await this.domainProfileModel.findOne({ userId: userObjectId });
+
+    if (!domainProfile) {
+      throw new NotFoundException('Domain profile not found');
+    }
+
+    if (serviceIndex >= domainProfile.services.length || serviceIndex < 0) {
+      throw new NotFoundException('Service not found at the specified index');
+    }
+
+    const current = domainProfile.services[serviceIndex].visibleOnPlatform !== false;
+    domainProfile.services[serviceIndex].visibleOnPlatform = !current;
+
+    await domainProfile.save();
+
     const updatedProfile = await this.domainProfileModel
       .findById(domainProfile._id)
       .populate('userId', 'firstName lastName email domainName')
@@ -999,6 +1045,7 @@ export class DomainProfileService {
           languagesOffered: service.languagesOffered,
           serviceBannerUrl: buildFullUrl(service.serviceBannerUrl),
           isActive: service.isActive,
+          visibleOnPlatform: service.visibleOnPlatform !== false,
           category: service.category,
           domain: {
             domainId: profile._id,
@@ -1022,8 +1069,8 @@ export class DomainProfileService {
       }
     }
 
-    // Filter only active services
-    let activeServices = allServices.filter(s => s.isActive);
+    // Filter only platform-listable services (active + visible on platform)
+    let activeServices = allServices.filter((s) => isPlatformListableService(s));
 
     // Filter by categories if provided
     if (categoryIds && categoryIds.length > 0) {

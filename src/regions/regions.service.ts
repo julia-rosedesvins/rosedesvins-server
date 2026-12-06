@@ -434,9 +434,15 @@ export class RegionsService {
             }
         }
 
-        // Step 5: Format domain profiles data
+        // Step 5: Format domain profiles data (skip domains with no platform-listable services)
         const backendUrl = this.configService.get<string>('BACKEND_URL') || 'http://localhost:5001';
-        const domainsFromProfiles = domainProfiles.map(profile => {
+        const domainsFromProfiles = domainProfiles
+            .filter((profile) =>
+                (profile.services as any[] | undefined)?.some(
+                    (s) => s?.isActive !== false && s?.visibleOnPlatform !== false,
+                ),
+            )
+            .map(profile => {
             const user = profile.userId as any;
             const userIdStr = String(user?._id || profile.userId || '');
             const { domainPrice, categoryName, categoryId, languages } = this.getClientDomainListingMeta(
@@ -546,7 +552,9 @@ export class RegionsService {
             return { domainPrice: null, categoryName: null, categoryId: null, languages: [] };
         }
 
-        const activeServices = services.filter((s) => s?.isActive !== false);
+        const activeServices = services.filter(
+            (s) => s?.isActive !== false && s?.visibleOnPlatform !== false,
+        );
         if (!activeServices.length) {
             return { domainPrice: null, categoryName: null, categoryId: null, languages: [] };
         }
@@ -629,7 +637,7 @@ export class RegionsService {
                 let hasMatchingService = false;
 
                 for (const service of profile.services) {
-                    if (service.isActive === false) continue;
+                    if (service.isActive === false || service.visibleOnPlatform === false) continue;
 
                     let matchesFilters = true;
 
@@ -1291,6 +1299,7 @@ export class RegionsService {
 
             const serviceSearchConditions: any = {
                 'services.isActive': true,
+                'services.visibleOnPlatform': { $ne: false },
                 ...(servicePerToken.length > 0
                     ? { $and: servicePerToken }
                     : {}),
@@ -1366,7 +1375,7 @@ export class RegionsService {
             const profileDoc = profile as any;
             
             for (const service of profileDoc.services as any[]) {
-                if (!service.isActive) continue;
+                if (!service.isActive || service.visibleOnPlatform === false) continue;
 
                 const matchesName = queryTokens.length > 0
                     ? queryTokens.every(t => normalizeStr(service.name).includes(t))

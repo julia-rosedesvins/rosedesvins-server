@@ -470,6 +470,7 @@ export class DomainProfileController {
           maxItems: 10
         },
         isActive: { type: 'boolean', default: true },
+        visibleOnPlatform: { type: 'boolean', default: true },
         serviceBanner: {
           type: 'string',
           format: 'binary',
@@ -498,6 +499,10 @@ export class DomainProfileController {
         timeOfServiceInMinutes: parseInt(serviceData.timeOfServiceInMinutes),
         numberOfWinesTasted: parseInt(serviceData.numberOfWinesTasted),
         isActive: serviceData.isActive === 'true' || serviceData.isActive === true,
+        visibleOnPlatform:
+          serviceData.visibleOnPlatform === undefined
+            ? true
+            : serviceData.visibleOnPlatform === 'true' || serviceData.visibleOnPlatform === true,
         languagesOffered: this.parseArrayFromFormData(serviceData, 'languagesOffered'),
         category: serviceData.category || undefined
       };
@@ -579,6 +584,7 @@ export class DomainProfileController {
           maxItems: 10
         },
         isActive: { type: 'boolean' },
+        visibleOnPlatform: { type: 'boolean' },
         serviceBanner: {
           type: 'string',
           format: 'binary',
@@ -614,6 +620,10 @@ export class DomainProfileController {
         numberOfWinesTasted: serviceData.numberOfWinesTasted ? parseInt(serviceData.numberOfWinesTasted) : undefined,
         category: serviceData.category || undefined,
         isActive: serviceData.isActive !== undefined ? (serviceData.isActive === 'true' || serviceData.isActive === true) : undefined,
+        visibleOnPlatform:
+          serviceData.visibleOnPlatform !== undefined
+            ? serviceData.visibleOnPlatform === 'true' || serviceData.visibleOnPlatform === true
+            : undefined,
         languagesOffered: serviceData.languagesOffered || serviceData['languagesOffered[]'] 
           ? this.parseArrayFromFormData(serviceData, 'languagesOffered') 
           : undefined
@@ -712,6 +722,39 @@ export class DomainProfileController {
       };
     } catch (error) {
       console.error('Error toggling service status:', error);
+      throw error;
+    }
+  }
+
+  @Put('services/:serviceIndex/toggle-platform-visibility')
+  @UseGuards(UserGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Toggle whether service is visible on the Rose des Vins platform' })
+  async toggleServicePlatformVisibility(
+    @Param('serviceIndex') serviceIndex: string,
+    @CurrentUser() user: any
+  ): Promise<{
+    success: boolean;
+    message: string;
+    data: any;
+  }> {
+    try {
+      const userId = user.sub;
+      const index = parseInt(serviceIndex);
+
+      if (isNaN(index) || index < 0) {
+        throw new HttpException('Invalid service index', HttpStatus.BAD_REQUEST);
+      }
+
+      const result = await this.domainProfileService.toggleServicePlatformVisibility(userId, index);
+
+      return {
+        success: true,
+        message: 'Service platform visibility updated successfully',
+        data: result
+      };
+    } catch (error) {
+      console.error('Error toggling service platform visibility:', error);
       throw error;
     }
   }

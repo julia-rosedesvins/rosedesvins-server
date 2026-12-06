@@ -49,7 +49,11 @@ const ServiceSchema = z.object({
   
   isActive: z
     .boolean()
-    .default(true)
+    .default(true),
+
+  visibleOnPlatform: z
+    .boolean()
+    .default(true),
 });
 
 export const CreateOrUpdateDomainProfileSchema = z.object({
