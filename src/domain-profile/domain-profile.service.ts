@@ -7,6 +7,7 @@ import { User } from '../schemas/user.schema';
 import { StaticExperience } from '../schemas/static-experience.schema';
 import { PaymentMethods } from '../schemas/payment-methods.schema';
 import { Availability } from '../schemas/availability.schema';
+import { Subscription, SubscriptionType } from '../schemas/subscriptions.schema';
 import { promises as fs } from 'fs';
 import { join } from 'path';
 import { S3Service } from '../common/services/s3.service';
@@ -57,6 +58,7 @@ export class DomainProfileService {
     @InjectModel(StaticExperience.name) private staticExperienceModel: Model<StaticExperience>,
     @InjectModel(PaymentMethods.name) private paymentMethodsModel: Model<PaymentMethods>,
     @InjectModel(Availability.name) private availabilityModel: Model<Availability>,
+    @InjectModel(Subscription.name) private subscriptionModel: Model<Subscription>,
     private configService: ConfigService,
     private readonly s3Service: S3Service,
   ) {}
@@ -319,6 +321,7 @@ export class DomainProfileService {
         createdAt: staticExperience.createdAt,
         updatedAt: staticExperience.updatedAt,
         producer: 'non-client',
+        hasActiveSubscription: false,
         staticExperienceId: staticExperience._id,
       },
       location: {
@@ -404,6 +407,26 @@ export class DomainProfileService {
     return Object.keys(openingHours).length ? openingHours : null;
   }
 
+  private async hasActiveSubscriptionForUser(
+    userId: string | Types.ObjectId | undefined,
+  ): Promise<boolean> {
+    const oid = this.resolveUserObjectId(userId);
+    if (!oid) return false;
+
+    const sub = await this.subscriptionModel
+      .findOne({
+        $or: [{ userId: oid }, { userId: String(oid) }],
+        isActive: true,
+      })
+      .select('subscriptionType')
+      .lean()
+      .exec();
+
+    if (!sub) return false;
+    const type = (sub as any).subscriptionType ?? SubscriptionType.OUTIL;
+    return type === SubscriptionType.PLATEFORME || type === SubscriptionType.OUTIL;
+  }
+
   private async formatDomainProfilePublicResponse(domainProfile: DomainProfile): Promise<{
     domainProfile: any;
     location: {
@@ -416,9 +439,10 @@ export class DomainProfileService {
   }> {
     const user = domainProfile.userId as any;
     const userId = user?._id || domainProfile.userId;
-    const [paymentMethods, availabilityHours] = await Promise.all([
+    const [paymentMethods, availabilityHours, hasActiveSubscription] = await Promise.all([
       this.getPaymentMethodsForUser(userId),
       this.getOpeningHoursFromAvailability(userId),
+      this.hasActiveSubscriptionForUser(userId),
     ]);
 
     // Map services with full URLs for service banners
@@ -464,6 +488,7 @@ export class DomainProfileService {
           availabilityHours ?? this.openingHoursToObject(domainProfile.openingHours),
         paymentMethods,
         producer: 'client',
+        hasActiveSubscription,
         createdAt: domainProfile.createdAt,
         updatedAt: domainProfile.updatedAt
       },

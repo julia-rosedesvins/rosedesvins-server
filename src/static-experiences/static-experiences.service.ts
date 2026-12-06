@@ -222,6 +222,7 @@ export class StaticExperiencesService {
             ? openingHours
             : null,
         producer: 'non-client',
+        hasActiveSubscription: false,
         staticExperienceId: experience._id,
       },
       location: {

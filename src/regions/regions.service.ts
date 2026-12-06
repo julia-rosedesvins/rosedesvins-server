@@ -1,12 +1,13 @@
 import { Injectable, Logger, NotFoundException, BadRequestException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import { Model, Types } from 'mongoose';
 import { ConfigService } from '@nestjs/config';
 import { Region } from '../schemas/region.schema';
 import { User } from '../schemas/user.schema';
 import { DomainProfile } from '../schemas/domain-profile.schema';
 import { StaticExperience } from '../schemas/static-experience.schema';
 import { Availability } from '../schemas/availability.schema';
+import { Subscription, SubscriptionType } from '../schemas/subscriptions.schema';
 import { S3Service } from '../common/services/s3.service';
 import { CitiesService } from '../cities/cities.service';
 import { CreateRegionDto } from './dto/create-region.dto';
@@ -54,6 +55,7 @@ export class RegionsService {
         @InjectModel(DomainProfile.name) private domainProfileModel: Model<DomainProfile>,
         @InjectModel(StaticExperience.name) private staticExperienceModel: Model<StaticExperience>,
         @InjectModel(Availability.name) private availabilityModel: Model<Availability>,
+        @InjectModel(Subscription.name) private subscriptionModel: Model<Subscription>,
         private configService: ConfigService,
         private s3Service: S3Service,
         private citiesService: CitiesService,
@@ -398,10 +400,43 @@ export class RegionsService {
 
         this.logger.log(`Fetched ${domainProfiles.length} domain profiles and ${staticExperiences.length} static experiences for page ${page}`);
 
+        // Batch-load active subscriptions for client domains (map marker sizing)
+        const clientUserIds = domainProfiles
+            .map((profile) => {
+                const user = profile.userId as any;
+                const id = user?._id || profile.userId;
+                return id ? new Types.ObjectId(String(id)) : null;
+            })
+            .filter((id): id is Types.ObjectId => !!id);
+
+        const activeSubscriptionUserIds = new Set<string>();
+        if (clientUserIds.length > 0) {
+            const activeSubs = await this.subscriptionModel
+                .find({
+                    userId: { $in: clientUserIds },
+                    isActive: true,
+                })
+                .select('userId subscriptionType')
+                .lean()
+                .exec();
+
+            for (const sub of activeSubs) {
+                // Missing subscriptionType defaults to outil (legacy docs)
+                const type = (sub as any).subscriptionType ?? SubscriptionType.OUTIL;
+                if (
+                    type === SubscriptionType.PLATEFORME ||
+                    type === SubscriptionType.OUTIL
+                ) {
+                    activeSubscriptionUserIds.add(String((sub as any).userId));
+                }
+            }
+        }
+
         // Step 5: Format domain profiles data
         const backendUrl = this.configService.get<string>('BACKEND_URL') || 'http://localhost:5001';
         const domainsFromProfiles = domainProfiles.map(profile => {
             const user = profile.userId as any;
+            const userIdStr = String(user?._id || profile.userId || '');
             const { domainPrice, categoryName, categoryId } = this.getClientDomainListingMeta(
                 profile.services as any[],
             );
@@ -412,6 +447,7 @@ export class RegionsService {
                 domainProfilePictureUrl: buildFullMediaUrl(profile.domainProfilePictureUrl, backendUrl),
                 domainLogoUrl: buildFullMediaUrl(profile.domainLogoUrl, backendUrl),
                 producer: 'client' as const,
+                hasActiveSubscription: activeSubscriptionUserIds.has(userIdStr),
                 domainPrice,
                 siteUrl: null,
                 location: user?.city || null,
@@ -446,6 +482,7 @@ export class RegionsService {
                 domainLogoUrl: exp.domain_logo_url || null,
                 mainImage: exp.main_image || null,
                 producer: 'non-client' as const,
+                hasActiveSubscription: false,
                 domainPrice: null,
                 siteUrl: exp.website || null,
                 location: exp.city || null,
