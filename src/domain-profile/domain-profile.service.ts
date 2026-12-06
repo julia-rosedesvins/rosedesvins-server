@@ -476,6 +476,7 @@ export class DomainProfileService {
           bookingRestrictionActive: serviceObj.bookingRestrictionActive,
           bookingRestrictionTime: serviceObj.bookingRestrictionTime,
           multipleBookings: serviceObj.multipleBookings,
+          bloqueCreneau: serviceObj.bloqueCreneau !== false,
           hasCustomAvailability: serviceObj.hasCustomAvailability,
           dateAvailability: serviceObj.dateAvailability
         };
@@ -635,6 +636,7 @@ export class DomainProfileService {
         serviceData.visibleOnPlatform !== undefined ? serviceData.visibleOnPlatform : true,
       bookingRestrictionActive: true,
       bookingRestrictionTime: 'last_minute',
+      bloqueCreneau: true,
     };
     
     const domainProfile = await this.domainProfileModel.findOneAndUpdate(
@@ -686,6 +688,7 @@ export class DomainProfileService {
       bookingRestrictionActive: (service as any).bookingRestrictionActive ?? true,
       bookingRestrictionTime: (service as any).bookingRestrictionTime ?? 'last_minute',
       multipleBookings: (service as any).multipleBookings ?? false,
+      bloqueCreneau: (service as any).bloqueCreneau !== false,
       hasCustomAvailability: (service as any).hasCustomAvailability ?? false,
       dateAvailability: (service as any).dateAvailability ?? []
     }));
@@ -901,6 +904,7 @@ export class DomainProfileService {
       bookingRestrictionActive?: boolean;
       bookingRestrictionTime?: string;
       multipleBookings?: boolean;
+      bloqueCreneau?: boolean;
       hasCustomAvailability?: boolean;
       stripeEnabled?: boolean;
       depositEnabled?: boolean;
@@ -943,6 +947,9 @@ export class DomainProfileService {
     }
     if (bookingSettings.multipleBookings !== undefined) {
       service.multipleBookings = bookingSettings.multipleBookings;
+    }
+    if (bookingSettings.bloqueCreneau !== undefined) {
+      service.bloqueCreneau = bookingSettings.bloqueCreneau;
     }
     if (bookingSettings.hasCustomAvailability !== undefined) {
       service.hasCustomAvailability = bookingSettings.hasCustomAvailability;

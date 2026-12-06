@@ -119,7 +119,7 @@ export class EventsService {
    * @param userId - User ID to get schedule for
    * @returns Promise with user's event dates and times only
    */
-  async getPublicUserSchedule(userId: string): Promise<{ eventDate: Date; eventTime: string; eventEndTime?: string; eventType?: string; isAllDay?: boolean; totalParticipants?: number; serviceId?: string; selectedLanguage?: string }[]> {
+  async getPublicUserSchedule(userId: string): Promise<{ eventDate: Date; eventTime: string; eventEndTime?: string; eventType?: string; isAllDay?: boolean; totalParticipants?: number; serviceId?: string; selectedLanguage?: string; blocksSlot?: boolean }[]> {
     try {
       const userObjectId = new Types.ObjectId(userId);
 
@@ -131,7 +131,7 @@ export class EventsService {
             { eventType: 'booking' },
           ],
         })
-        .select('eventDate eventTime eventEndTime eventType bookingId isAllDay eventStatus isDeleted')
+        .select('eventDate eventTime eventEndTime eventType bookingId isAllDay eventStatus isDeleted blocksSlot')
         .populate({
           path: 'bookingId',
           select: 'participantsAdults participantsEnfants serviceId selectedLanguage isDeleted',
@@ -200,7 +200,8 @@ export class EventsService {
           isAllDay: event.isAllDay || false,
           totalParticipants,
           serviceId, // Include serviceId to check if bookings are for the same service
-          selectedLanguage // Include language to enforce same-language constraint for multi-bookings
+          selectedLanguage, // Include language to enforce same-language constraint for multi-bookings
+          blocksSlot: (event as any).blocksSlot !== false,
         };
       });
     } catch (error) {
@@ -243,7 +244,7 @@ export class EventsService {
           { eventType: 'booking' },
         ],
       })
-      .select('eventDate eventTime eventEndTime eventType bookingId isAllDay eventStatus isDeleted')
+      .select('eventDate eventTime eventEndTime eventType bookingId isAllDay eventStatus isDeleted blocksSlot')
       .populate({
         path: 'bookingId',
         select: 'participantsAdults participantsEnfants serviceId selectedLanguage isDeleted',
@@ -265,6 +266,8 @@ export class EventsService {
         if (event.isDeleted === true || event.eventStatus === 'cancelled') continue;
         const existingBookingId = (booking._id || event.bookingId)?.toString();
         if (excludeId && existingBookingId === excludeId) continue;
+        // Non-blocking bookings (bloque créneau off) do not occupy slots
+        if ((event as any).blocksSlot === false) continue;
       } else if (event.isDeleted === true || event.eventStatus !== 'active') {
         continue;
       }

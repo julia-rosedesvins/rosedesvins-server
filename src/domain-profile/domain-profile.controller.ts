@@ -781,6 +781,10 @@ export class DomainProfileController {
           type: 'boolean',
           description: 'Allow multiple bookings in the same time slot'
         },
+        bloqueCreneau: {
+          type: 'boolean',
+          description: 'When true, bookings block calendar slots and sync to external calendar'
+        },
         hasCustomAvailability: { 
           type: 'boolean',
           description: 'Enable custom date-based availability for this service'
@@ -826,6 +830,7 @@ export class DomainProfileController {
       bookingRestrictionActive?: boolean;
       bookingRestrictionTime?: string;
       multipleBookings?: boolean;
+      bloqueCreneau?: boolean;
       hasCustomAvailability?: boolean;
       stripeEnabled?: boolean;
       depositEnabled?: boolean;
@@ -874,6 +879,7 @@ export class DomainProfileController {
         bookingRestrictionActive?: boolean;
         bookingRestrictionTime?: string;
         multipleBookings?: boolean;
+        bloqueCreneau?: boolean;
         hasCustomAvailability?: boolean;
         stripeEnabled?: boolean;
         depositEnabled?: boolean;
@@ -892,6 +898,7 @@ export class DomainProfileController {
         bookingRestrictionActive: bookingSettings.bookingRestrictionActive,
         bookingRestrictionTime: bookingSettings.bookingRestrictionTime,
         multipleBookings: bookingSettings.multipleBookings,
+        ...(bookingSettings.bloqueCreneau !== undefined && { bloqueCreneau: bookingSettings.bloqueCreneau }),
         hasCustomAvailability: bookingSettings.hasCustomAvailability,
         ...(bookingSettings.stripeEnabled !== undefined && { stripeEnabled: bookingSettings.stripeEnabled }),
         ...(bookingSettings.depositEnabled !== undefined && { depositEnabled: bookingSettings.depositEnabled }),

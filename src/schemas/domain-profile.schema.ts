@@ -64,6 +64,10 @@ export class Service {
   @Prop({ default: false })
   multipleBookings: boolean;
 
+  /** When true (default), bookings for this service block calendar slots and sync externally. */
+  @Prop({ default: true })
+  bloqueCreneau: boolean;
+
   @Prop({ default: false })
   hasCustomAvailability: boolean;
 

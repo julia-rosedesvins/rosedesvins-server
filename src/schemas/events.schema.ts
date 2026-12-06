@@ -103,6 +103,12 @@ export class Event extends Document {
   })
   isAllDay: boolean; // For all-day events
 
+  /** Snapshot at booking time: when false, this event does not occupy availability slots. */
+  @Prop({
+    default: true,
+  })
+  blocksSlot?: boolean;
+
   @Prop({ 
     default: false
   })

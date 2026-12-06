@@ -536,6 +536,8 @@ export class UserBookingsService {
         const endMins = endMinutes % 60;
         const eventEndTime = `${String(endHours).padStart(2, '0')}:${String(endMins).padStart(2, '0')}`;
 
+        const blocksSlot = service?.bloqueCreneau !== false;
+
         const eventData = {
           userId: userObjectId, // The wine business owner who receives the booking
           bookingId: savedBooking._id, // Reference to the created booking
@@ -548,24 +550,27 @@ export class UserBookingsService {
           eventType: 'booking', // This is a booking-related event
           eventStatus: 'active', // Default status for new events
           isAllDay: false, // Bookings are time-specific
+          blocksSlot,
         };
 
         const newEvent = new this.eventModel(eventData);
         await newEvent.save();
 
         console.log('Successfully created event for booking:', savedBooking._id);
+
+        // External calendar sync only when this experience blocks créneaux
+        if (blocksSlot) {
+          setImmediate(() => {
+            this.addToCalendar(savedBooking, createBookingDto).catch(error => {
+              console.error('Failed to add booking to calendar:', error);
+            });
+          });
+        }
       } catch (eventError) {
         console.error('Failed to create event for booking:', eventError);
         // Log the error but don't fail the booking creation
         // The booking is more critical than the calendar event
       }
-
-      // Add calendar integration using setImmediate (non-blocking)
-      setImmediate(() => {
-        this.addToCalendar(savedBooking, createBookingDto).catch(error => {
-          console.error('Failed to add booking to calendar:', error);
-        });
-      });
 
       // Send email notifications (non-blocking)
       // Skip for Stripe payments — confirmation emails are sent after the webhook confirms payment
@@ -757,6 +762,15 @@ export class UserBookingsService {
   private async addToCalendar(booking: UserBooking, bookingDto: CreateBookingDto): Promise<void> {
     try {
       console.log('🔗 Starting calendar integration for booking:', booking._id);
+
+      const linkedEvent = await this.eventModel
+        .findOne({ bookingId: booking._id })
+        .select('blocksSlot')
+        .lean();
+      if (linkedEvent && linkedEvent.blocksSlot === false) {
+        console.log('ℹ️ Skipping external calendar sync (blocksSlot=false):', booking._id);
+        return;
+      }
 
       // Check which calendar connectors are available and active for this user
       const connectors = await this.connectorModel
@@ -1052,6 +1066,7 @@ export class UserBookingsService {
     timeOfServiceInMinutes?: number;
     numberOfPeople?: string;
     multipleBookings?: boolean;
+    bloqueCreneau?: boolean;
     hasCustomAvailability?: boolean;
     dateAvailability?: Array<{
       date: Date;
@@ -1683,16 +1698,26 @@ export class UserBookingsService {
         console.log('📅 Updated events:', eventUpdateResult.modifiedCount);
       }
 
-      // Update calendar if date/time/customer info changed
+      // Update calendar if date/time/customer info changed (skip when booking was non-blocking)
       let calendarUpdateSuccess = true;
       if (isDateTimeChanged || isCustomerInfoChanged) {
-        try {
-          await this.updateInCalendar(existingBooking, updatedBooking);
-          console.log('✅ Successfully updated booking in calendar');
-        } catch (calendarError) {
-          console.error('❌ Failed to update booking in calendar:', calendarError.message);
-          calendarUpdateSuccess = false;
-          // Don't throw - calendar update failure shouldn't prevent database update
+        const linkedEvent = await this.eventModel
+          .findOne({ bookingId: bookingObjectId })
+          .select('blocksSlot')
+          .lean();
+        const shouldSyncExternal = linkedEvent?.blocksSlot !== false;
+
+        if (shouldSyncExternal) {
+          try {
+            await this.updateInCalendar(existingBooking, updatedBooking);
+            console.log('✅ Successfully updated booking in calendar');
+          } catch (calendarError) {
+            console.error('❌ Failed to update booking in calendar:', calendarError.message);
+            calendarUpdateSuccess = false;
+            // Don't throw - calendar update failure shouldn't prevent database update
+          }
+        } else {
+          console.log('ℹ️ Skipping external calendar update (bloque créneau off for this booking)');
         }
       }
 
@@ -1795,6 +1820,17 @@ export class UserBookingsService {
   private async updateInCalendar(oldBooking: any, newBooking: any): Promise<void> {
     try {
       console.log('📅 Updating calendar for booking:', newBooking._id);
+
+      if (!newBooking.googleEventId && !oldBooking.googleEventId) {
+        const linkedEvent = await this.eventModel
+          .findOne({ bookingId: newBooking._id })
+          .select('blocksSlot')
+          .lean();
+        if (linkedEvent?.blocksSlot === false) {
+          console.log('ℹ️ Skipping external calendar update (blocksSlot=false):', newBooking._id);
+          return;
+        }
+      }
 
       // Find active calendar connectors for the user
       const connectors = await this.connectorModel.find({
