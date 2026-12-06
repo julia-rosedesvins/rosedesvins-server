@@ -238,6 +238,8 @@ export class RegionsService {
             domainLogoUrl: string | null;
             producer: 'client' | 'non-client';
             domainPrice: number | null;
+            languages?: string[];
+            couleurs?: string[];
             siteUrl: string | null;
             location: string | null;
             category: string | null;
@@ -437,7 +439,7 @@ export class RegionsService {
         const domainsFromProfiles = domainProfiles.map(profile => {
             const user = profile.userId as any;
             const userIdStr = String(user?._id || profile.userId || '');
-            const { domainPrice, categoryName, categoryId } = this.getClientDomainListingMeta(
+            const { domainPrice, categoryName, categoryId, languages } = this.getClientDomainListingMeta(
                 profile.services as any[],
             );
 
@@ -449,6 +451,8 @@ export class RegionsService {
                 producer: 'client' as const,
                 hasActiveSubscription: activeSubscriptionUserIds.has(userIdStr),
                 domainPrice,
+                languages,
+                couleurs: Array.isArray((profile as any).couleurs) ? (profile as any).couleurs : [],
                 siteUrl: null,
                 location: user?.city || null,
                 category: categoryName,
@@ -474,6 +478,15 @@ export class RegionsService {
             if (!categoryName) {
                 categoryName = exp.category || null;
             }
+
+            const staticLanguages = Array.isArray((exp as any).languages)
+                ? (exp as any).languages.filter(
+                    (lang: string) => {
+                        const value = String(lang || '').trim().toLowerCase();
+                        return value && value !== 'autre' && value !== 'other';
+                    },
+                )
+                : [];
             
             return {
                 domainName: exp.domain_name || exp.name,
@@ -484,6 +497,8 @@ export class RegionsService {
                 producer: 'non-client' as const,
                 hasActiveSubscription: false,
                 domainPrice: null,
+                languages: staticLanguages,
+                couleurs: Array.isArray((exp as any).couleurs) ? (exp as any).couleurs : [],
                 siteUrl: exp.website || null,
                 location: exp.city || null,
                 category: categoryName,
@@ -525,14 +540,15 @@ export class RegionsService {
         domainPrice: number | null;
         categoryName: string | null;
         categoryId: string | null;
+        languages: string[];
     } {
         if (!services?.length) {
-            return { domainPrice: null, categoryName: null, categoryId: null };
+            return { domainPrice: null, categoryName: null, categoryId: null, languages: [] };
         }
 
         const activeServices = services.filter((s) => s?.isActive !== false);
         if (!activeServices.length) {
-            return { domainPrice: null, categoryName: null, categoryId: null };
+            return { domainPrice: null, categoryName: null, categoryId: null, languages: [] };
         }
 
         const priced = activeServices.filter(
@@ -555,7 +571,19 @@ export class RegionsService {
             categoryId = categoryObj._id?.toString() || categorySource.category.toString();
         }
 
-        return { domainPrice, categoryName, categoryId };
+        const languages = Array.from(
+            new Set(
+                activeServices
+                    .flatMap((s) => (Array.isArray(s.languagesOffered) ? s.languagesOffered : []))
+                    .map((lang: string) => String(lang || '').trim())
+                    .filter((lang) => {
+                        const value = lang.toLowerCase();
+                        return value && value !== 'autre' && value !== 'other';
+                    }),
+            ),
+        );
+
+        return { domainPrice, categoryName, categoryId, languages };
     }
 
     /**
