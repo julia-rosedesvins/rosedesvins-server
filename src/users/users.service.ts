@@ -6,10 +6,18 @@ import * as bcrypt from 'bcryptjs';
 import { User, UserRole, AccountStatus } from '../schemas/user.schema';
 import { Subscription } from '../schemas/subscriptions.schema';
 import { NewsletterSubscription } from '../schemas/newsletter-subscription.schema';
-import { CreateAdminDto, AdminLoginDto } from '../validators/admin.validators';
-import { ContactFormDto, UserActionDto, UserLoginDto, ChangePasswordDto, ForgotPasswordDto, ResetPasswordDto, UpdateUserDto } from '../validators/user.validators';
+import { TrustedDevice } from '../schemas/trusted-device.schema';
+import { LoginOtpChallenge } from '../schemas/login-otp-challenge.schema';
+import { CreateAdminDto, AdminLoginDto, VerifyAdminLogin2faDto, ResendAdminLogin2faDto } from '../validators/admin.validators';
+import { ContactFormDto, UserActionDto, UserLoginDto, ChangePasswordDto, ForgotPasswordDto, ResetPasswordDto, UpdateUserDto, VerifyLogin2faDto, ResendLogin2faDto } from '../validators/user.validators';
 import { EmailService } from '../email/email.service';
 import * as crypto from 'crypto';
+
+const SESSION_EXPIRES_IN = '28d';
+const DEVICE_TRUST_MS = 28 * 24 * 60 * 60 * 1000;
+const OTP_TTL_MS = 10 * 60 * 1000;
+const OTP_EXPIRES_MINUTES = 10;
+const OTP_MAX_ATTEMPTS = 5;
 
 export interface AdminLoginResponse {
   user: {
@@ -35,6 +43,24 @@ export interface UserLoginResponse {
   };
   token: string;
 }
+
+export type TwoFactorRequiredResult = {
+  requiresTwoFactor: true;
+  challengeId: string;
+};
+
+export type AdminSessionLoginResult = AdminLoginResponse & {
+  requiresTwoFactor: false;
+  deviceToken: string;
+};
+
+export type UserSessionLoginResult = UserLoginResponse & {
+  requiresTwoFactor: false;
+  deviceToken: string;
+};
+
+export type AdminPasswordLoginResult = TwoFactorRequiredResult | AdminSessionLoginResult;
+export type UserPasswordLoginResult = TwoFactorRequiredResult | UserSessionLoginResult;
 
 export interface PaginationQuery {
   page?: number;
@@ -62,9 +88,135 @@ export class UsersService {
     @InjectModel(User.name) private userModel: Model<User>,
     @InjectModel(Subscription.name) private subscriptionModel: Model<Subscription>,
     @InjectModel(NewsletterSubscription.name) private newsletterSubscriptionModel: Model<NewsletterSubscription>,
+    @InjectModel(TrustedDevice.name) private trustedDeviceModel: Model<TrustedDevice>,
+    @InjectModel(LoginOtpChallenge.name) private loginOtpChallengeModel: Model<LoginOtpChallenge>,
     private jwtService: JwtService,
     private emailService: EmailService,
   ) {}
+
+  private hashToken(token: string): string {
+    return crypto.createHash('sha256').update(token).digest('hex');
+  }
+
+  private generateDeviceToken(): string {
+    return crypto.randomBytes(32).toString('hex');
+  }
+
+  private generateOtpCode(): string {
+    return crypto.randomInt(0, 1_000_000).toString().padStart(6, '0');
+  }
+
+  private async findTrustedDevice(
+    userId: Types.ObjectId | string,
+    deviceToken: string | undefined,
+  ): Promise<TrustedDevice | null> {
+    if (!deviceToken) {
+      return null;
+    }
+
+    const deviceTokenHash = this.hashToken(deviceToken);
+    const device = await this.trustedDeviceModel.findOne({
+      userId,
+      deviceTokenHash,
+      expiresAt: { $gt: new Date() },
+    });
+
+    return device;
+  }
+
+  private async touchTrustedDevice(device: TrustedDevice): Promise<void> {
+    device.lastUsedAt = new Date();
+    await device.save();
+  }
+
+  private async createTrustedDevice(
+    userId: Types.ObjectId | string,
+    userAgent?: string,
+  ): Promise<string> {
+    const deviceToken = this.generateDeviceToken();
+    const now = new Date();
+
+    await this.trustedDeviceModel.create({
+      userId,
+      deviceTokenHash: this.hashToken(deviceToken),
+      userAgent: userAgent || undefined,
+      lastUsedAt: now,
+      expiresAt: new Date(now.getTime() + DEVICE_TRUST_MS),
+    });
+
+    return deviceToken;
+  }
+
+  private async createAndSendLoginOtp(
+    user: User,
+    role: UserRole,
+  ): Promise<TwoFactorRequiredResult> {
+    const code = this.generateOtpCode();
+    const now = new Date();
+
+    await this.loginOtpChallengeModel.deleteMany({
+      userId: user._id,
+      role,
+      consumedAt: null,
+    });
+
+    const challenge = await this.loginOtpChallengeModel.create({
+      userId: user._id,
+      role,
+      codeHash: this.hashToken(code),
+      expiresAt: new Date(now.getTime() + OTP_TTL_MS),
+      attempts: 0,
+      consumedAt: null,
+    });
+
+    const challengeId = (challenge._id as Types.ObjectId).toString();
+
+    // Send email after challenge exists; don't block the login response on Mailgun
+    void this.emailService
+      .sendLoginOtpEmail({
+        email: user.email,
+        fullName: `${user.firstName} ${user.lastName}`.trim(),
+        code,
+        expiresMinutes: OTP_EXPIRES_MINUTES,
+      })
+      .catch((error) => {
+        this.logger.error(`Failed to send login OTP email to ${user.email}: ${error?.message || error}`);
+      });
+
+    return {
+      requiresTwoFactor: true,
+      challengeId,
+    };
+  }
+
+  private async getValidOtpChallenge(
+    challengeId: string,
+    expectedRole: UserRole,
+  ): Promise<LoginOtpChallenge> {
+    if (!Types.ObjectId.isValid(challengeId)) {
+      throw new BadRequestException('Invalid challenge');
+    }
+
+    const challenge = await this.loginOtpChallengeModel.findById(challengeId);
+
+    if (!challenge || challenge.role !== expectedRole) {
+      throw new UnauthorizedException('Invalid or expired verification code');
+    }
+
+    if (challenge.consumedAt) {
+      throw new UnauthorizedException('Verification code already used');
+    }
+
+    if (challenge.expiresAt <= new Date()) {
+      throw new UnauthorizedException('Verification code expired');
+    }
+
+    if (challenge.attempts >= OTP_MAX_ATTEMPTS) {
+      throw new UnauthorizedException('Too many invalid attempts. Request a new code.');
+    }
+
+    return challenge;
+  }
 
   async createAdminUser(createAdminDto: CreateAdminDto): Promise<User> {
     const { firstName, lastName, email, password, domainName } = createAdminDto;
@@ -103,59 +255,7 @@ export class UsersService {
     return await adminUser.save();
   }
 
-  async adminLogin(adminLoginDto: AdminLoginDto): Promise<AdminLoginResponse> {
-    const { email, password } = adminLoginDto;
-
-    // Find admin user
-    const admin = await this.userModel.findOne({
-      email: email.toLowerCase(),
-      role: UserRole.ADMIN,
-      accountStatus: { $in: [AccountStatus.ACTIVE, AccountStatus.APPROVED] }
-    });
-
-    if (!admin) {
-      throw new UnauthorizedException('Invalid admin credentials');
-    }
-
-    // Check if account is suspended
-    if (admin.accountStatus === AccountStatus.SUSPENDED) {
-      throw new UnauthorizedException('Admin account is suspended');
-    }
-
-    // Check if account is locked
-    if (admin.lockedUntil && admin.lockedUntil > new Date()) {
-      throw new UnauthorizedException('Admin account is temporarily locked');
-    }
-
-    // Verify password
-    const isPasswordValid = await bcrypt.compare(password, admin.password);
-
-    if (!isPasswordValid) {
-      // Increment login attempts
-      admin.loginAttempts += 1;
-      
-      // Lock account if too many failed attempts (5 attempts)
-      if (admin.loginAttempts >= 5) {
-        admin.lockedUntil = new Date(Date.now() + 30 * 60 * 1000); // Lock for 30 minutes
-      }
-      
-      await admin.save();
-      throw new UnauthorizedException('Invalid admin credentials');
-    }
-
-    // Reset login attempts on successful login
-    admin.loginAttempts = 0;
-    admin.lockedUntil = null as any;
-    admin.lastLoginAt = new Date();
-    
-    // Set first login if not set
-    if (!admin.firstLoginAt) {
-      admin.firstLoginAt = new Date();
-    }
-    
-    await admin.save();
-
-    // Generate JWT token
+  private buildAdminSession(admin: User, deviceToken: string): AdminSessionLoginResult {
     const payload = {
       sub: admin._id,
       email: admin.email,
@@ -165,10 +265,12 @@ export class UsersService {
     };
 
     const token = this.jwtService.sign(payload, {
-      expiresIn: '24h', // Token expires in 24 hours
+      expiresIn: SESSION_EXPIRES_IN,
     });
 
     return {
+      requiresTwoFactor: false,
+      deviceToken,
       user: {
         id: (admin._id as any).toString(),
         firstName: admin.firstName,
@@ -180,60 +282,11 @@ export class UsersService {
     };
   }
 
-  async userLogin(userLoginDto: UserLoginDto): Promise<UserLoginResponse> {
-    const { email, password } = userLoginDto;
-
-    // Find user
-    const user = await this.userModel.findOne({
-      email: email.toLowerCase(),
-      role: UserRole.USER,
-      accountStatus: { $in: [AccountStatus.APPROVED, AccountStatus.ACTIVE] }
-    });
-
-    if (!user) {
-      throw new UnauthorizedException('Invalid credentials or account not approved');
-    }
-
-    // Check if account is suspended
-    if (user.accountStatus === AccountStatus.SUSPENDED) {
-      throw new UnauthorizedException('User account is suspended');
-    }
-
-    // Check if account is locked
-    if (user.lockedUntil && user.lockedUntil > new Date()) {
-      throw new UnauthorizedException('User account is temporarily locked');
-    }
-
-    // Verify password
-    const isPasswordValid = await bcrypt.compare(password, user.password);
-
-    if (!isPasswordValid) {
-      // Increment login attempts
-      user.loginAttempts += 1;
-      
-      // Lock account if too many failed attempts (5 attempts)
-      if (user.loginAttempts >= 5) {
-        user.lockedUntil = new Date(Date.now() + 30 * 60 * 1000); // Lock for 30 minutes
-      }
-      
-      await user.save();
-      throw new UnauthorizedException('Invalid credentials');
-    }
-
-    // Reset login attempts on successful login
-    user.loginAttempts = 0;
-    user.lockedUntil = null as any;
-    user.lastLoginAt = new Date();
-    
-    // Check if this is the first login
-    const isFirstLogin = !user.firstLoginAt;
-    if (isFirstLogin) {
-      user.firstLoginAt = new Date();
-    }
-    
-    await user.save();
-
-    // Generate JWT token
+  private buildUserSession(
+    user: User,
+    deviceToken: string,
+    isFirstLogin: boolean,
+  ): UserSessionLoginResult {
     const payload = {
       sub: user._id,
       email: user.email,
@@ -244,10 +297,12 @@ export class UsersService {
     };
 
     const token = this.jwtService.sign(payload, {
-      expiresIn: '24h', // Token expires in 24 hours
+      expiresIn: SESSION_EXPIRES_IN,
     });
 
     return {
+      requiresTwoFactor: false,
+      deviceToken,
       user: {
         id: (user._id as any).toString(),
         firstName: user.firstName,
@@ -260,6 +315,228 @@ export class UsersService {
       },
       token,
     };
+  }
+
+  async adminLogin(
+    adminLoginDto: AdminLoginDto,
+    deviceToken?: string,
+    userAgent?: string,
+  ): Promise<AdminPasswordLoginResult> {
+    const { email, password } = adminLoginDto;
+
+    const admin = await this.userModel.findOne({
+      email: email.toLowerCase(),
+      role: UserRole.ADMIN,
+      accountStatus: { $in: [AccountStatus.ACTIVE, AccountStatus.APPROVED] }
+    });
+
+    if (!admin) {
+      throw new UnauthorizedException('Invalid admin credentials');
+    }
+
+    if (admin.accountStatus === AccountStatus.SUSPENDED) {
+      throw new UnauthorizedException('Admin account is suspended');
+    }
+
+    if (admin.lockedUntil && admin.lockedUntil > new Date()) {
+      throw new UnauthorizedException('Admin account is temporarily locked');
+    }
+
+    const isPasswordValid = await bcrypt.compare(password, admin.password);
+
+    if (!isPasswordValid) {
+      admin.loginAttempts += 1;
+
+      if (admin.loginAttempts >= 5) {
+        admin.lockedUntil = new Date(Date.now() + 30 * 60 * 1000);
+      }
+
+      await admin.save();
+      throw new UnauthorizedException('Invalid admin credentials');
+    }
+
+    admin.loginAttempts = 0;
+    admin.lockedUntil = null as any;
+    await admin.save();
+
+    const trustedDevice = await this.findTrustedDevice(admin._id as Types.ObjectId, deviceToken);
+    if (trustedDevice && deviceToken) {
+      await this.finalizeAdminLogin(admin);
+      await this.touchTrustedDevice(trustedDevice);
+      return this.buildAdminSession(admin, deviceToken);
+    }
+
+    return this.createAndSendLoginOtp(admin, UserRole.ADMIN);
+  }
+
+  private async finalizeAdminLogin(admin: User): Promise<void> {
+    admin.lastLoginAt = new Date();
+    if (!admin.firstLoginAt) {
+      admin.firstLoginAt = new Date();
+    }
+    await admin.save();
+  }
+
+  async verifyAdminLogin2fa(
+    dto: VerifyAdminLogin2faDto,
+    userAgent?: string,
+  ): Promise<AdminSessionLoginResult> {
+    const challenge = await this.getValidOtpChallenge(dto.challengeId, UserRole.ADMIN);
+
+    if (this.hashToken(dto.code) !== challenge.codeHash) {
+      challenge.attempts += 1;
+      await challenge.save();
+      throw new UnauthorizedException('Invalid verification code');
+    }
+
+    challenge.consumedAt = new Date();
+    await challenge.save();
+
+    const admin = await this.userModel.findOne({
+      _id: challenge.userId,
+      role: UserRole.ADMIN,
+      accountStatus: { $in: [AccountStatus.ACTIVE, AccountStatus.APPROVED] },
+    });
+
+    if (!admin) {
+      throw new UnauthorizedException('Admin account not found');
+    }
+
+    await this.finalizeAdminLogin(admin);
+    const deviceToken = await this.createTrustedDevice(admin._id as Types.ObjectId, userAgent);
+    return this.buildAdminSession(admin, deviceToken);
+  }
+
+  async resendAdminLogin2fa(dto: ResendAdminLogin2faDto): Promise<TwoFactorRequiredResult> {
+    const challenge = await this.loginOtpChallengeModel.findById(dto.challengeId);
+
+    if (!challenge || challenge.role !== UserRole.ADMIN || challenge.consumedAt) {
+      throw new BadRequestException('Invalid challenge');
+    }
+
+    const admin = await this.userModel.findOne({
+      _id: challenge.userId,
+      role: UserRole.ADMIN,
+      accountStatus: { $in: [AccountStatus.ACTIVE, AccountStatus.APPROVED] },
+    });
+
+    if (!admin) {
+      throw new UnauthorizedException('Admin account not found');
+    }
+
+    return this.createAndSendLoginOtp(admin, UserRole.ADMIN);
+  }
+
+  async userLogin(
+    userLoginDto: UserLoginDto,
+    deviceToken?: string,
+    userAgent?: string,
+  ): Promise<UserPasswordLoginResult> {
+    const { email, password } = userLoginDto;
+
+    const user = await this.userModel.findOne({
+      email: email.toLowerCase(),
+      role: UserRole.USER,
+      accountStatus: { $in: [AccountStatus.APPROVED, AccountStatus.ACTIVE] }
+    });
+
+    if (!user) {
+      throw new UnauthorizedException('Invalid credentials or account not approved');
+    }
+
+    if (user.accountStatus === AccountStatus.SUSPENDED) {
+      throw new UnauthorizedException('User account is suspended');
+    }
+
+    if (user.lockedUntil && user.lockedUntil > new Date()) {
+      throw new UnauthorizedException('User account is temporarily locked');
+    }
+
+    const isPasswordValid = await bcrypt.compare(password, user.password);
+
+    if (!isPasswordValid) {
+      user.loginAttempts += 1;
+
+      if (user.loginAttempts >= 5) {
+        user.lockedUntil = new Date(Date.now() + 30 * 60 * 1000);
+      }
+
+      await user.save();
+      throw new UnauthorizedException('Invalid credentials');
+    }
+
+    user.loginAttempts = 0;
+    user.lockedUntil = null as any;
+    await user.save();
+
+    const trustedDevice = await this.findTrustedDevice(user._id as Types.ObjectId, deviceToken);
+    if (trustedDevice && deviceToken) {
+      const isFirstLogin = await this.finalizeUserLogin(user);
+      await this.touchTrustedDevice(trustedDevice);
+      return this.buildUserSession(user, deviceToken, isFirstLogin);
+    }
+
+    return this.createAndSendLoginOtp(user, UserRole.USER);
+  }
+
+  private async finalizeUserLogin(user: User): Promise<boolean> {
+    const isFirstLogin = !user.firstLoginAt;
+    user.lastLoginAt = new Date();
+    if (isFirstLogin) {
+      user.firstLoginAt = new Date();
+    }
+    await user.save();
+    return isFirstLogin;
+  }
+
+  async verifyUserLogin2fa(
+    dto: VerifyLogin2faDto,
+    userAgent?: string,
+  ): Promise<UserSessionLoginResult> {
+    const challenge = await this.getValidOtpChallenge(dto.challengeId, UserRole.USER);
+
+    if (this.hashToken(dto.code) !== challenge.codeHash) {
+      challenge.attempts += 1;
+      await challenge.save();
+      throw new UnauthorizedException('Invalid verification code');
+    }
+
+    challenge.consumedAt = new Date();
+    await challenge.save();
+
+    const user = await this.userModel.findOne({
+      _id: challenge.userId,
+      role: UserRole.USER,
+      accountStatus: { $in: [AccountStatus.APPROVED, AccountStatus.ACTIVE] },
+    });
+
+    if (!user) {
+      throw new UnauthorizedException('User account not found');
+    }
+
+    const isFirstLogin = await this.finalizeUserLogin(user);
+    const deviceToken = await this.createTrustedDevice(user._id as Types.ObjectId, userAgent);
+    return this.buildUserSession(user, deviceToken, isFirstLogin);
+  }
+
+  async resendUserLogin2fa(dto: ResendLogin2faDto): Promise<TwoFactorRequiredResult> {
+    const challenge = await this.loginOtpChallengeModel.findById(dto.challengeId);
+
+    if (!challenge || challenge.role !== UserRole.USER || challenge.consumedAt) {
+      throw new BadRequestException('Invalid challenge');
+    }
+
+    const user = await this.userModel.findOne({
+      _id: challenge.userId,
+      role: UserRole.USER,
+      accountStatus: { $in: [AccountStatus.APPROVED, AccountStatus.ACTIVE] },
+    });
+
+    if (!user) {
+      throw new UnauthorizedException('User account not found');
+    }
+
+    return this.createAndSendLoginOtp(user, UserRole.USER);
   }
 
   async quickLoginByEmail(email: string): Promise<UserLoginResponse> {

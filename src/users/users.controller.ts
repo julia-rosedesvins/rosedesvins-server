@@ -1,6 +1,6 @@
-import { Controller, Post, Body, Res, HttpStatus, Get, UseGuards, UsePipes, Query, Put, Param, Delete } from '@nestjs/common';
+import { Controller, Post, Body, Res, Req, HttpStatus, HttpCode, Get, UseGuards, UsePipes, Query, Put, Param, Delete } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBody, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
-import { Response } from 'express';
+import { Request, Response } from 'express';
 import { UsersService } from './users.service';
 import { AdminGuard } from '../guards/admin.guard';
 import { UserGuard } from '../guards/user.guard';
@@ -11,7 +11,11 @@ import {
   CreateAdminSchema, 
   AdminLoginSchema, 
   CreateAdminDto, 
-  AdminLoginDto 
+  AdminLoginDto,
+  VerifyAdminLogin2faSchema,
+  VerifyAdminLogin2faDto,
+  ResendAdminLogin2faSchema,
+  ResendAdminLogin2faDto,
 } from '../validators/admin.validators';
 import { 
   ContactFormSchema, 
@@ -22,6 +26,10 @@ import {
   UserActionDto,
   UserLoginSchema,
   UserLoginDto,
+  VerifyLogin2faSchema,
+  VerifyLogin2faDto,
+  ResendLogin2faSchema,
+  ResendLogin2faDto,
   ChangePasswordSchema,
   ChangePasswordDto,
   ForgotPasswordSchema,
@@ -32,10 +40,34 @@ import {
   UpdateUserDto
 } from '../validators/user.validators';
 
+const SESSION_COOKIE_MAX_AGE_MS = 28 * 24 * 60 * 60 * 1000;
+
 @ApiTags('Admin')
 @Controller('users')
 export class UsersController {
   constructor(private readonly usersService: UsersService) {}
+
+  private getCookieOptions(maxAge: number) {
+    return {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: (process.env.NODE_ENV === 'production' ? 'none' : 'strict') as 'none' | 'strict',
+      maxAge,
+      domain: process.env.NODE_ENV === 'production' ? process.env.COOKIE_DOMAIN : undefined,
+      path: '/',
+    };
+  }
+
+  private setAuthCookies(
+    response: Response,
+    kind: 'user' | 'admin',
+    token: string,
+    deviceToken: string,
+  ) {
+    const options = this.getCookieOptions(SESSION_COOKIE_MAX_AGE_MS);
+    response.cookie(kind === 'admin' ? 'admin_token' : 'user_token', token, options);
+    response.cookie(kind === 'admin' ? 'admin_device' : 'user_device', deviceToken, options);
+  }
 
   @Post('admin/seed')
   @ApiOperation({ summary: 'Create admin user (seeder)' })
@@ -71,6 +103,7 @@ export class UsersController {
   }
 
   @Post('admin/login')
+  @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Admin login' })
   @ApiBody({
     schema: {
@@ -82,28 +115,37 @@ export class UsersController {
       required: ['email', 'password']
     }
   })
-  @UsePipes(new ZodValidationPipe(AdminLoginSchema))
   async adminLogin(
-    @Body() adminLoginDto: AdminLoginDto,
+    @Body(new ZodValidationPipe(AdminLoginSchema)) adminLoginDto: AdminLoginDto,
+    @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
   ) {
     try {
-      const loginResult = await this.usersService.adminLogin(adminLoginDto);
+      const deviceToken = request.cookies?.admin_device as string | undefined;
+      const loginResult = await this.usersService.adminLogin(
+        adminLoginDto,
+        deviceToken,
+        request.headers['user-agent'],
+      );
 
-      // Set JWT token in httpOnly cookie
-      response.cookie('admin_token', loginResult.token, {
-        httpOnly: true,
-        secure: process.env.NODE_ENV === 'production',
-        sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'strict',
-        maxAge: 24 * 60 * 60 * 1000, // 24 hours
-        domain: process.env.NODE_ENV === 'production' ? process.env.COOKIE_DOMAIN : undefined,
-        path: '/',
-      });
+      if (loginResult.requiresTwoFactor) {
+        return {
+          success: true,
+          message: 'Two-factor authentication required',
+          data: {
+            requiresTwoFactor: true,
+            challengeId: loginResult.challengeId,
+          },
+        };
+      }
+
+      this.setAuthCookies(response, 'admin', loginResult.token, loginResult.deviceToken);
 
       return {
         success: true,
         message: 'Admin login successful',
         data: {
+          requiresTwoFactor: false,
           user: loginResult.user,
         },
       };
@@ -112,7 +154,50 @@ export class UsersController {
     }
   }
 
+  @Post('admin/login/verify-2fa')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Verify admin login 2FA code' })
+  async verifyAdminLogin2fa(
+    @Body(new ZodValidationPipe(VerifyAdminLogin2faSchema)) dto: VerifyAdminLogin2faDto,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const loginResult = await this.usersService.verifyAdminLogin2fa(
+      dto,
+      request.headers['user-agent'],
+    );
+
+    this.setAuthCookies(response, 'admin', loginResult.token, loginResult.deviceToken);
+
+    return {
+      success: true,
+      message: 'Admin login successful',
+      data: {
+        requiresTwoFactor: false,
+        user: loginResult.user,
+      },
+    };
+  }
+
+  @Post('admin/login/resend-2fa')
+  @ApiOperation({ summary: 'Resend admin login 2FA code' })
+  async resendAdminLogin2fa(
+    @Body(new ZodValidationPipe(ResendAdminLogin2faSchema)) dto: ResendAdminLogin2faDto,
+  ) {
+    const result = await this.usersService.resendAdminLogin2fa(dto);
+
+    return {
+      success: true,
+      message: 'Verification code resent',
+      data: {
+        requiresTwoFactor: true,
+        challengeId: result.challengeId,
+      },
+    };
+  }
+
   @Post('login')
+  @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'User login' })
   @ApiBody({
     schema: {
@@ -124,34 +209,85 @@ export class UsersController {
       required: ['email', 'password']
     }
   })
-  @UsePipes(new ZodValidationPipe(UserLoginSchema))
   async userLogin(
-    @Body() userLoginDto: UserLoginDto,
+    @Body(new ZodValidationPipe(UserLoginSchema)) userLoginDto: UserLoginDto,
+    @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
   ) {
     try {
-      const loginResult = await this.usersService.userLogin(userLoginDto);
+      const deviceToken = request.cookies?.user_device as string | undefined;
+      const loginResult = await this.usersService.userLogin(
+        userLoginDto,
+        deviceToken,
+        request.headers['user-agent'],
+      );
 
-      // Set JWT token in httpOnly cookie
-      response.cookie('user_token', loginResult.token, {
-        httpOnly: true,
-        secure: process.env.NODE_ENV === 'production',
-        sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'strict',
-        maxAge: 24 * 60 * 60 * 1000, // 24 hours
-        domain: process.env.NODE_ENV === 'production' ? process.env.COOKIE_DOMAIN : undefined,
-        path: '/',
-      });
+      if (loginResult.requiresTwoFactor) {
+        return {
+          success: true,
+          message: 'Two-factor authentication required',
+          data: {
+            requiresTwoFactor: true,
+            challengeId: loginResult.challengeId,
+          },
+        };
+      }
+
+      this.setAuthCookies(response, 'user', loginResult.token, loginResult.deviceToken);
 
       return {
         success: true,
         message: 'User login successful',
         data: {
+          requiresTwoFactor: false,
           user: loginResult.user,
         },
       };
     } catch (error) {
       throw error;
     }
+  }
+
+  @Post('login/verify-2fa')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Verify user login 2FA code' })
+  async verifyUserLogin2fa(
+    @Body(new ZodValidationPipe(VerifyLogin2faSchema)) dto: VerifyLogin2faDto,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const loginResult = await this.usersService.verifyUserLogin2fa(
+      dto,
+      request.headers['user-agent'],
+    );
+
+    this.setAuthCookies(response, 'user', loginResult.token, loginResult.deviceToken);
+
+    return {
+      success: true,
+      message: 'User login successful',
+      data: {
+        requiresTwoFactor: false,
+        user: loginResult.user,
+      },
+    };
+  }
+
+  @Post('login/resend-2fa')
+  @ApiOperation({ summary: 'Resend user login 2FA code' })
+  async resendUserLogin2fa(
+    @Body(new ZodValidationPipe(ResendLogin2faSchema)) dto: ResendLogin2faDto,
+  ) {
+    const result = await this.usersService.resendUserLogin2fa(dto);
+
+    return {
+      success: true,
+      message: 'Verification code resent',
+      data: {
+        requiresTwoFactor: true,
+        challengeId: result.challengeId,
+      },
+    };
   }
 
   @Post('forgot-password')

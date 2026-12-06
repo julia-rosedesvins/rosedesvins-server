@@ -35,6 +35,13 @@ export interface ResetPasswordEmailData {
   resetUrl: string;
 }
 
+export interface LoginOtpEmailData {
+  fullName: string;
+  email: string;
+  code: string;
+  expiresMinutes: number;
+}
+
 @Injectable()
 export class EmailService {
   private readonly logger = new Logger(EmailService.name);
@@ -91,6 +98,21 @@ export class EmailService {
 
     await this.sendEmail(emailJob);
     this.logger.log(`Reset password email sent to ${data.email}`);
+  }
+
+  async sendLoginOtpEmail(data: LoginOtpEmailData): Promise<void> {
+    const emailJob: EmailJob = {
+      to: data.email,
+      subject: 'Votre code de connexion - Rose des Vins',
+      html: this.templateService.generateLoginOtpEmail({
+        fullName: data.fullName,
+        code: data.code,
+        expiresMinutes: data.expiresMinutes,
+      }),
+    };
+
+    await this.sendEmail(emailJob);
+    this.logger.log(`Login OTP email sent to ${data.email}`);
   }
 
   async sendNewSubscriptionNotification(email: string): Promise<void> {

@@ -26,6 +26,12 @@ export interface ResetPasswordEmailData {
   resetUrl: string;
 }
 
+export interface LoginOtpEmailData {
+  fullName: string;
+  code: string;
+  expiresMinutes: number;
+}
+
 export interface ContactFormEmailData {
   fullName: string;
   email: string;
@@ -259,6 +265,18 @@ export class TemplateService {
       ...this.getBaseData(),
       title: 'Réinitialisation de mot de passe',
       subtitle: 'Action requise',
+      content: contentHtml,
+    });
+  }
+
+  generateLoginOtpEmail(data: LoginOtpEmailData): string {
+    const loginOtpTemplate = this.loadTemplate('login-otp');
+    const contentHtml = loginOtpTemplate(data);
+
+    return this.baseTemplate({
+      ...this.getBaseData(),
+      title: 'Code de connexion',
+      subtitle: 'Vérification en deux étapes',
       content: contentHtml,
     });
   }

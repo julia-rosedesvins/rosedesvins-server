@@ -49,5 +49,24 @@ export const AdminLoginSchema = z.object({
     .max(128, 'Password must not exceed 128 characters'),
 });
 
+export const VerifyAdminLogin2faSchema = z.object({
+  challengeId: z
+    .string()
+    .min(1, 'Challenge ID is required')
+    .regex(/^[0-9a-fA-F]{24}$/, 'Invalid challenge ID format'),
+  code: z
+    .string()
+    .regex(/^\d{6}$/, 'Code must be exactly 6 digits'),
+});
+
+export const ResendAdminLogin2faSchema = z.object({
+  challengeId: z
+    .string()
+    .min(1, 'Challenge ID is required')
+    .regex(/^[0-9a-fA-F]{24}$/, 'Invalid challenge ID format'),
+});
+
 export type CreateAdminDto = z.infer<typeof CreateAdminSchema>;
 export type AdminLoginDto = z.infer<typeof AdminLoginSchema>;
+export type VerifyAdminLogin2faDto = z.infer<typeof VerifyAdminLogin2faSchema>;
+export type ResendAdminLogin2faDto = z.infer<typeof ResendAdminLogin2faSchema>;

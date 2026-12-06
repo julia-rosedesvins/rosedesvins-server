@@ -66,6 +66,23 @@ export const UserLoginSchema = z.object({
     .min(1, 'Password is required'),
 });
 
+export const VerifyLogin2faSchema = z.object({
+  challengeId: z
+    .string()
+    .min(1, 'Challenge ID is required')
+    .regex(/^[0-9a-fA-F]{24}$/, 'Invalid challenge ID format'),
+  code: z
+    .string()
+    .regex(/^\d{6}$/, 'Code must be exactly 6 digits'),
+});
+
+export const ResendLogin2faSchema = z.object({
+  challengeId: z
+    .string()
+    .min(1, 'Challenge ID is required')
+    .regex(/^[0-9a-fA-F]{24}$/, 'Invalid challenge ID format'),
+});
+
 export const ChangePasswordSchema = z.object({
   currentPassword: z
     .string()
@@ -108,6 +125,8 @@ export type ContactFormDto = z.infer<typeof ContactFormSchema>;
 export type PaginationQueryDto = z.infer<typeof PaginationQuerySchema>;
 export type UserActionDto = z.infer<typeof UserActionSchema>;
 export type UserLoginDto = z.infer<typeof UserLoginSchema>;
+export type VerifyLogin2faDto = z.infer<typeof VerifyLogin2faSchema>;
+export type ResendLogin2faDto = z.infer<typeof ResendLogin2faSchema>;
 export type ChangePasswordDto = z.infer<typeof ChangePasswordSchema>;
 export type ForgotPasswordDto = z.infer<typeof ForgotPasswordSchema>;
 export type ResetPasswordDto = z.infer<typeof ResetPasswordSchema>;
