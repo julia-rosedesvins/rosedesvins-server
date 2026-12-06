@@ -6,6 +6,7 @@ import { DomainProfile, DomainProfileSchema } from '../schemas/domain-profile.sc
 import { User, UserSchema } from '../schemas/user.schema';
 import { StaticExperience, StaticExperienceSchema } from '../schemas/static-experience.schema';
 import { PaymentMethods, PaymentMethodsSchema } from '../schemas/payment-methods.schema';
+import { Availability, AvailabilitySchema } from '../schemas/availability.schema';
 import { JwtModule } from '@nestjs/jwt';
 import { S3Service } from '../common/services/s3.service';
 
@@ -16,6 +17,7 @@ import { S3Service } from '../common/services/s3.service';
       { name: User.name, schema: UserSchema },
       { name: StaticExperience.name, schema: StaticExperienceSchema },
       { name: PaymentMethods.name, schema: PaymentMethodsSchema },
+      { name: Availability.name, schema: AvailabilitySchema },
     ]),
     JwtModule.register({
       secret: process.env.JWT_SECRET || 'your-super-secret-jwt-key-change-in-production',

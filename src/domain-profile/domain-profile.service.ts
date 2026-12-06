@@ -6,10 +6,21 @@ import { DomainProfile } from '../schemas/domain-profile.schema';
 import { User } from '../schemas/user.schema';
 import { StaticExperience } from '../schemas/static-experience.schema';
 import { PaymentMethods } from '../schemas/payment-methods.schema';
+import { Availability } from '../schemas/availability.schema';
 import { promises as fs } from 'fs';
 import { join } from 'path';
 import { S3Service } from '../common/services/s3.service';
 import { slugify, ensureUniqueSlug } from '../common/utils/slug.util';
+
+const AVAILABILITY_DAY_TO_OPENING: Record<string, string> = {
+  monday: 'Monday',
+  tuesday: 'Tuesday',
+  wednesday: 'Wednesday',
+  thursday: 'Thursday',
+  friday: 'Friday',
+  saturday: 'Saturday',
+  sunday: 'Sunday',
+};
 
 export interface CreateOrUpdateDomainProfileServiceDto {
   domainName?: string;
@@ -45,6 +56,7 @@ export class DomainProfileService {
     @InjectModel(User.name) private userModel: Model<User>,
     @InjectModel(StaticExperience.name) private staticExperienceModel: Model<StaticExperience>,
     @InjectModel(PaymentMethods.name) private paymentMethodsModel: Model<PaymentMethods>,
+    @InjectModel(Availability.name) private availabilityModel: Model<Availability>,
     private configService: ConfigService,
     private readonly s3Service: S3Service,
   ) {}
@@ -333,14 +345,63 @@ export class DomainProfileService {
     return Object.keys(openingHours).length ? openingHours : null;
   }
 
+  private resolveUserObjectId(
+    userId: string | Types.ObjectId | { _id?: Types.ObjectId | string } | undefined,
+  ): Types.ObjectId | null {
+    if (!userId) return null;
+    if (userId instanceof Types.ObjectId) return userId;
+    if (typeof userId === 'object' && userId._id) {
+      const nested = String(userId._id);
+      return Types.ObjectId.isValid(nested) ? new Types.ObjectId(nested) : null;
+    }
+    const asString = String(userId);
+    return Types.ObjectId.isValid(asString) ? new Types.ObjectId(asString) : null;
+  }
+
   private async getPaymentMethodsForUser(userId: string | Types.ObjectId | undefined): Promise<string[]> {
-    if (!userId) return [];
+    const oid = this.resolveUserObjectId(userId);
+    if (!oid) return [];
+    // Match ObjectId or legacy string userId (payment-methods writes sometimes pass a string)
     const pm = await this.paymentMethodsModel
-      .findOne({ userId: new Types.ObjectId(String(userId)) })
+      .findOne({ $or: [{ userId: oid }, { userId: String(oid) }] })
       .select('methods')
       .lean()
       .exec();
-    return pm?.methods ?? [];
+    const methods = (pm as { methods?: string[] } | null)?.methods;
+    return Array.isArray(methods) ? methods.filter((m) => typeof m === 'string' && m.trim()) : [];
+  }
+
+  private async getOpeningHoursFromAvailability(
+    userId: string | Types.ObjectId | undefined,
+  ): Promise<Record<string, string[]> | null> {
+    const oid = this.resolveUserObjectId(userId);
+    if (!oid) return null;
+
+    const availability = await this.availabilityModel
+      .findOne({ $or: [{ userId: oid }, { userId: String(oid) }] })
+      .select('weeklyAvailability isActive')
+      .lean()
+      .exec();
+
+    if (!availability || availability.isActive === false || !availability.weeklyAvailability) {
+      return null;
+    }
+
+    const openingHours: Record<string, string[]> = {};
+    for (const [dayKey, openingDay] of Object.entries(AVAILABILITY_DAY_TO_OPENING)) {
+      const day = (availability.weeklyAvailability as any)[dayKey];
+      if (!day?.isAvailable || !Array.isArray(day.timeSlots) || day.timeSlots.length === 0) {
+        continue;
+      }
+      const ranges = day.timeSlots
+        .filter((slot: { startTime?: string; endTime?: string }) => slot?.startTime && slot?.endTime)
+        .map((slot: { startTime: string; endTime: string }) => `${slot.startTime}-${slot.endTime}`);
+      if (ranges.length > 0) {
+        openingHours[openingDay] = ranges;
+      }
+    }
+
+    return Object.keys(openingHours).length ? openingHours : null;
   }
 
   private async formatDomainProfilePublicResponse(domainProfile: DomainProfile): Promise<{
@@ -355,7 +416,10 @@ export class DomainProfileService {
   }> {
     const user = domainProfile.userId as any;
     const userId = user?._id || domainProfile.userId;
-    const paymentMethods = await this.getPaymentMethodsForUser(userId);
+    const [paymentMethods, availabilityHours] = await Promise.all([
+      this.getPaymentMethodsForUser(userId),
+      this.getOpeningHoursFromAvailability(userId),
+    ]);
 
     // Map services with full URLs for service banners
     const servicesWithFullUrls = domainProfile.services.map(service => {
@@ -383,7 +447,7 @@ export class DomainProfileService {
       domainProfile: {
         _id: domainProfile._id,
         slug: (domainProfile as any).slug || null,
-        userId: user?._id,
+        userId: user?._id || userId,
         domainDescription: domainProfile.domainDescription || '',
         domainProfilePictureUrl: this.buildFullMediaUrl(domainProfile.domainProfilePictureUrl),
         domainLogoUrl: this.buildFullMediaUrl(domainProfile.domainLogoUrl),
@@ -396,8 +460,10 @@ export class DomainProfileService {
         languages: domainProfile.languages || [],
         informationsPratiques: domainProfile.informationsPratiques || [],
         classifications: domainProfile.classifications || [],
-        openingHours: this.openingHoursToObject(domainProfile.openingHours),
+        openingHours:
+          availabilityHours ?? this.openingHoursToObject(domainProfile.openingHours),
         paymentMethods,
+        producer: 'client',
         createdAt: domainProfile.createdAt,
         updatedAt: domainProfile.updatedAt
       },
