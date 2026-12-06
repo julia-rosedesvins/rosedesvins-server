@@ -2,11 +2,13 @@ import { Injectable, Logger, BadRequestException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { S3Service } from '../common/services/s3.service';
+import { ImageTransformService } from '../common/services/image-transform.service';
 import { UploadMediaDto } from './dto/upload-media.dto';
 import { SyncStaticExperienceImagesDto, SyncStaticExperienceImagesResponseDto } from './dto/sync-static-experience-images.dto';
 import { StaticExperience } from '../schemas/static-experience.schema';
 import * as fs from 'fs/promises';
 import * as path from 'path';
+import { v4 as uuidv4 } from 'uuid';
 
 @Injectable()
 export class MediaSyncService {
@@ -14,6 +16,7 @@ export class MediaSyncService {
 
   constructor(
     private readonly s3Service: S3Service,
+    private readonly imageTransform: ImageTransformService,
     @InjectModel(StaticExperience.name) private staticExperienceModel: Model<StaticExperience>,
   ) {}
 
@@ -28,10 +31,23 @@ export class MediaSyncService {
 
       this.logger.log(`Uploading file: ${file.originalname} (${file.size} bytes)`);
 
-      const { url, key } = await this.s3Service.uploadFile(
-        file,
-        uploadDto.fileName,
-        uploadDto.folder,
+      const isImage = (file.mimetype || '').startsWith('image/');
+      if (!isImage) {
+        throw new BadRequestException(
+          'Seules les images sont acceptées (JPEG, PNG, GIF, WebP ou HEIC).',
+        );
+      }
+
+      const transformed = await this.imageTransform.transform(file, 'photo16x9');
+      const folder = uploadDto.folder ? `${uploadDto.folder}/` : '';
+      const baseName = uploadDto.fileName
+        ? uploadDto.fileName.replace(/\.[^.]+$/, '')
+        : uuidv4();
+      const key = `${folder}${baseName}.webp`;
+      const { url } = await this.s3Service.uploadFileByKey(
+        key,
+        transformed.buffer,
+        transformed.contentType,
       );
 
       return {

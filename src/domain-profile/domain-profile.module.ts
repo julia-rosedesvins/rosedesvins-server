@@ -9,8 +9,6 @@ import { PaymentMethods, PaymentMethodsSchema } from '../schemas/payment-methods
 import { Availability, AvailabilitySchema } from '../schemas/availability.schema';
 import { Subscription, SubscriptionSchema } from '../schemas/subscriptions.schema';
 import { JwtModule } from '@nestjs/jwt';
-import { S3Service } from '../common/services/s3.service';
-
 @Module({
   imports: [
     MongooseModule.forFeature([
@@ -27,7 +25,7 @@ import { S3Service } from '../common/services/s3.service';
     }),
   ],
   controllers: [DomainProfileController],
-  providers: [DomainProfileService, S3Service],
+  providers: [DomainProfileService],
   exports: [DomainProfileService]
 })
 export class DomainProfileModule { }

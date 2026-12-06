@@ -1,9 +1,9 @@
-import { Injectable, Logger, NotFoundException, ConflictException, BadRequestException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, ConflictException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
-import * as sharp from 'sharp';
 import { ExperienceCategory } from '../schemas/experience-category.schema';
 import { S3Service } from '../common/services/s3.service';
+import { ImageTransformService } from '../common/services/image-transform.service';
 import { CreateExperienceCategoryDto } from './dto/create-experience-category.dto';
 import { UpdateExperienceCategoryDto } from './dto/update-experience-category.dto';
 
@@ -14,6 +14,7 @@ export class ExperienceCategoriesService {
   constructor(
     @InjectModel(ExperienceCategory.name) private experienceCategoryModel: Model<ExperienceCategory>,
     private readonly s3Service: S3Service,
+    private readonly imageTransform: ImageTransformService,
   ) {}
 
   async findAll(page: number = 1, limit: number = 10, isActive?: boolean) {
@@ -90,26 +91,19 @@ export class ExperienceCategoriesService {
   }
 
   /**
-   * Convert the uploaded image to webp, store it on S3 and save the URL.
+   * Center-crop to 16:9 WebP, store on S3 and save the URL.
    * A timestamped key is used so every upload gets a new URL (no stale cache).
    */
   async uploadImage(id: string, file: Express.Multer.File): Promise<{ imageUrl: string }> {
     const category = await this.findOne(id);
 
-    let webpBuffer: Buffer;
-    try {
-      webpBuffer = await sharp(file.buffer)
-        .rotate()
-        .resize({ width: 1200, withoutEnlargement: true })
-        .webp({ quality: 80 })
-        .toBuffer();
-    } catch (error) {
-      this.logger.warn(`Invalid image for category ${id}: ${error.message}`);
-      throw new BadRequestException('Invalid image file');
-    }
-
+    const transformed = await this.imageTransform.transform(file, 'photo16x9');
     const key = `experience-categories/${id}-${Date.now()}.webp`;
-    const { url } = await this.s3Service.uploadFileByKey(key, webpBuffer, 'image/webp');
+    const { url } = await this.s3Service.uploadFileByKey(
+      key,
+      transformed.buffer,
+      transformed.contentType,
+    );
 
     const previousUrl = category.imageUrl;
     category.imageUrl = url;

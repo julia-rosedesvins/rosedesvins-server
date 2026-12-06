@@ -3,8 +3,16 @@ import { extname } from 'path';
 import { v4 as uuidv4 } from 'uuid';
 import { BadRequestException } from '@nestjs/common';
 
-// Allowed file types for images
-const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/jpg', 'image/png', 'image/gif', 'image/webp'];
+// Allowed file types for images (HEIC when sharp/libheif is available)
+const ALLOWED_IMAGE_TYPES = [
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'image/gif',
+  'image/webp',
+  'image/heic',
+  'image/heif',
+];
 const MAX_FILE_SIZE = 800 * 1024; // 800KB
 
 // Multer configuration for domain profile images
@@ -26,7 +34,7 @@ export const imageFileFilter = (req: any, file: Express.Multer.File, callback: a
   } else {
     callback(
       new BadRequestException(
-        'Invalid file type. Only JPEG, JPG, PNG, GIF, and WebP files are allowed.'
+        'Type de fichier invalide. Formats acceptés : JPEG, PNG, GIF, WebP ou HEIC.',
       ),
       false,
     );

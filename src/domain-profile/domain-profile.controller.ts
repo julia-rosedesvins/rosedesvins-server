@@ -71,12 +71,12 @@ export class DomainProfileController {
         domainProfilePicture: {
           type: 'string',
           format: 'binary',
-          description: 'Domain profile picture file (JPEG, PNG, GIF, WebP, max 5MB)'
+          description: 'Domain profile picture file (JPEG, PNG, GIF, WebP, HEIC, max 800KB)'
         },
         domainLogo: {
           type: 'string',
           format: 'binary',
-          description: 'Domain logo file (JPEG, PNG, GIF, WebP, max 5MB)'
+          description: 'Domain logo file (JPEG, PNG, GIF, WebP, HEIC, max 800KB)'
         }
       }
     }

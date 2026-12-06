@@ -3,7 +3,6 @@ import { ConfigModule } from '@nestjs/config';
 import { MongooseModule } from '@nestjs/mongoose';
 import { MediaSyncController } from './media-sync.controller';
 import { MediaSyncService } from './media-sync.service';
-import { S3Service } from '../common/services/s3.service';
 import { StaticExperience, StaticExperienceSchema } from '../schemas/static-experience.schema';
 
 @Module({
@@ -14,7 +13,7 @@ import { StaticExperience, StaticExperienceSchema } from '../schemas/static-expe
     ]),
   ],
   controllers: [MediaSyncController],
-  providers: [MediaSyncService, S3Service],
-  exports: [MediaSyncService, S3Service],
+  providers: [MediaSyncService],
+  exports: [MediaSyncService],
 })
 export class MediaSyncModule {}

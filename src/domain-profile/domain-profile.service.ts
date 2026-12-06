@@ -11,7 +11,9 @@ import { Subscription, SubscriptionType } from '../schemas/subscriptions.schema'
 import { promises as fs } from 'fs';
 import { join } from 'path';
 import { S3Service } from '../common/services/s3.service';
+import { ImageTransformService, ImagePreset } from '../common/services/image-transform.service';
 import { slugify, ensureUniqueSlug } from '../common/utils/slug.util';
+import { v4 as uuidv4 } from 'uuid';
 
 const AVAILABILITY_DAY_TO_OPENING: Record<string, string> = {
   monday: 'Monday',
@@ -68,6 +70,7 @@ export class DomainProfileService {
     @InjectModel(Subscription.name) private subscriptionModel: Model<Subscription>,
     private configService: ConfigService,
     private readonly s3Service: S3Service,
+    private readonly imageTransform: ImageTransformService,
   ) {}
 
   async createOrUpdateDomainProfile(
@@ -134,7 +137,8 @@ export class DomainProfileService {
       }
       domainProfilePictureUrl = await this.uploadDomainImageToS3(
         files.domainProfilePicture[0],
-        'domain-profiles/profile-pictures'
+        'domain-profiles/profile-pictures',
+        'photo16x9',
       );
     }
 
@@ -145,7 +149,8 @@ export class DomainProfileService {
       }
       domainLogoUrl = await this.uploadDomainImageToS3(
         files.domainLogo[0],
-        'domain-profiles/logos'
+        'domain-profiles/logos',
+        'logo1x1',
       );
     }
 
@@ -608,7 +613,11 @@ export class DomainProfileService {
     let serviceBannerUrl = serviceData.serviceBannerUrl;
     
     if (files?.serviceBanner?.[0]) {
-      serviceBannerUrl = `/uploads/domain-profiles/${files.serviceBanner[0].filename}`;
+      serviceBannerUrl = await this.uploadDomainImageToS3(
+        files.serviceBanner[0],
+        'domain-profiles/service-banners',
+        'photo16x9',
+      );
     }
     
     const mappedServiceData = {
@@ -719,7 +728,11 @@ export class DomainProfileService {
       if (existingService.serviceBannerUrl) {
         await this.deleteFile(existingService.serviceBannerUrl);
       }
-      serviceBannerUrl = `/uploads/domain-profiles/${files.serviceBanner[0].filename}`;
+      serviceBannerUrl = await this.uploadDomainImageToS3(
+        files.serviceBanner[0],
+        'domain-profiles/service-banners',
+        'photo16x9',
+      );
     }
 
     // Map API fields to database schema fields
@@ -1001,20 +1014,30 @@ export class DomainProfileService {
     }
   }
 
-  private async uploadDomainImageToS3(file: Express.Multer.File, folder: string): Promise<string> {
-    const buffer = file.buffer ? file.buffer : await fs.readFile(file.path);
-    const { url } = await this.s3Service.uploadFile(buffer, undefined, folder);
-
-    // Best effort cleanup for disk storage temp file
-    if (file.path) {
-      try {
-        await fs.unlink(file.path);
-      } catch {
-        // no-op
+  private async uploadDomainImageToS3(
+    file: Express.Multer.File,
+    folder: string,
+    preset: ImagePreset,
+  ): Promise<string> {
+    try {
+      const transformed = await this.imageTransform.transform(file, preset);
+      const key = `${folder}/${uuidv4()}.webp`;
+      const { url } = await this.s3Service.uploadFileByKey(
+        key,
+        transformed.buffer,
+        transformed.contentType,
+      );
+      return url;
+    } finally {
+      // Best effort cleanup for disk storage temp file
+      if (file.path) {
+        try {
+          await fs.unlink(file.path);
+        } catch {
+          // no-op
+        }
       }
     }
-
-    return url;
   }
 
   private extractS3KeyFromUrl(url: string): string {

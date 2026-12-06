@@ -9,7 +9,9 @@ import { StaticExperience } from '../schemas/static-experience.schema';
 import { Availability } from '../schemas/availability.schema';
 import { Subscription, SubscriptionType } from '../schemas/subscriptions.schema';
 import { S3Service } from '../common/services/s3.service';
+import { ImageTransformService } from '../common/services/image-transform.service';
 import { CitiesService } from '../cities/cities.service';
+import { v4 as uuidv4 } from 'uuid';
 import { CreateRegionDto } from './dto/create-region.dto';
 import { UpdateRegionDto } from './dto/update-region.dto';
 import { slugify, ensureUniqueSlug } from '../common/utils/slug.util';
@@ -58,6 +60,7 @@ export class RegionsService {
         @InjectModel(Subscription.name) private subscriptionModel: Model<Subscription>,
         private configService: ConfigService,
         private s3Service: S3Service,
+        private readonly imageTransform: ImageTransformService,
         private citiesService: CitiesService,
     ) { }
 
@@ -1677,9 +1680,13 @@ export class RegionsService {
                 }
             }
 
-            // Upload new thumbnail to S3
-            const folder = 'regions/thumbnails';
-            const { url } = await this.s3Service.uploadFile(file, undefined, folder);
+            const transformed = await this.imageTransform.transform(file, 'photo16x9');
+            const key = `regions/thumbnails/${uuidv4()}.webp`;
+            const { url } = await this.s3Service.uploadFileByKey(
+                key,
+                transformed.buffer,
+                transformed.contentType,
+            );
 
             // Update region with new thumbnail URL
             region.thumbnailUrl = url;

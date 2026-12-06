@@ -5,8 +5,6 @@ import { StaticExperiencesService } from './static-experiences.service';
 import { StaticExperiencesController } from './static-experiences.controller';
 import { StaticExperience, StaticExperienceSchema } from '../schemas/static-experience.schema';
 import { DomainProfile, DomainProfileSchema } from '../schemas/domain-profile.schema';
-import { S3Service } from '../common/services/s3.service';
-
 @Module({
   imports: [
     MongooseModule.forFeature([
@@ -16,6 +14,6 @@ import { S3Service } from '../common/services/s3.service';
     JwtModule.register({}),
   ],
   controllers: [StaticExperiencesController],
-  providers: [StaticExperiencesService, S3Service],
+  providers: [StaticExperiencesService],
 })
 export class StaticExperiencesModule {}

@@ -9,7 +9,6 @@ import { DomainProfile, DomainProfileSchema } from '../schemas/domain-profile.sc
 import { StaticExperience, StaticExperienceSchema } from '../schemas/static-experience.schema';
 import { Availability, AvailabilitySchema } from '../schemas/availability.schema';
 import { Subscription, SubscriptionSchema } from '../schemas/subscriptions.schema';
-import { S3Service } from '../common/services/s3.service';
 import { CitiesModule } from '../cities/cities.module';
 
 @Module({
@@ -29,7 +28,7 @@ import { CitiesModule } from '../cities/cities.module';
     }),
   ],
   controllers: [RegionsController],
-  providers: [RegionsService, S3Service],
+  providers: [RegionsService],
   exports: [RegionsService],
 })
 export class RegionsModule {}

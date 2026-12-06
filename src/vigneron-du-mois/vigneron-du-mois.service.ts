@@ -1,9 +1,9 @@
-import { Injectable, Logger, BadRequestException } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
-import * as sharp from 'sharp';
 import { VigneronDuMois } from '../schemas/vigneron-du-mois.schema';
 import { S3Service } from '../common/services/s3.service';
+import { ImageTransformService } from '../common/services/image-transform.service';
 import { UpsertVigneronDuMoisDto } from './dto/upsert-vigneron-du-mois.dto';
 
 @Injectable()
@@ -13,6 +13,7 @@ export class VigneronDuMoisService {
   constructor(
     @InjectModel(VigneronDuMois.name) private readonly model: Model<VigneronDuMois>,
     private readonly s3Service: S3Service,
+    private readonly imageTransform: ImageTransformService,
   ) {}
 
   /** Ensure a singleton document exists and return it. */
@@ -53,20 +54,13 @@ export class VigneronDuMoisService {
   async uploadImage(file: Express.Multer.File): Promise<{ imageUrl: string }> {
     const doc = await this.getOrCreate();
 
-    let webpBuffer: Buffer;
-    try {
-      webpBuffer = await sharp(file.buffer)
-        .rotate()
-        .resize({ width: 1600, withoutEnlargement: true })
-        .webp({ quality: 80 })
-        .toBuffer();
-    } catch (error) {
-      this.logger.warn(`Invalid vigneron image: ${error.message}`);
-      throw new BadRequestException('Invalid image file');
-    }
-
+    const transformed = await this.imageTransform.transform(file, 'photo16x9');
     const key = `vigneron-du-mois/${doc._id}-${Date.now()}.webp`;
-    const { url } = await this.s3Service.uploadFileByKey(key, webpBuffer, 'image/webp');
+    const { url } = await this.s3Service.uploadFileByKey(
+      key,
+      transformed.buffer,
+      transformed.contentType,
+    );
 
     const previousUrl = doc.imageUrl;
     doc.imageUrl = url;

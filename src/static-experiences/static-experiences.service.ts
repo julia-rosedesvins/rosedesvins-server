@@ -6,7 +6,9 @@ import { DomainProfile } from '../schemas/domain-profile.schema';
 import { CreateStaticExperienceDto } from './dto/create-static-experience.dto';
 import { UpdateStaticExperienceDto } from './dto/update-static-experience.dto';
 import { S3Service } from '../common/services/s3.service';
+import { ImageTransformService } from '../common/services/image-transform.service';
 import { slugify, ensureUniqueSlug } from '../common/utils/slug.util';
+import { v4 as uuidv4 } from 'uuid';
 import * as fs from 'fs';
 import * as path from 'path';
 
@@ -18,6 +20,7 @@ export class StaticExperiencesService {
     @InjectModel(StaticExperience.name) private staticExperienceModel: Model<StaticExperience>,
     @InjectModel(DomainProfile.name) private domainProfileModel: Model<DomainProfile>,
     private readonly s3Service: S3Service,
+    private readonly imageTransform: ImageTransformService,
   ) {}
 
   private async generateUniqueSlug(name: string, excludeId?: string): Promise<string> {
@@ -329,8 +332,13 @@ export class StaticExperiencesService {
       }
     }
 
-    // Upload new image
-    const { url: imageUrl } = await this.s3Service.uploadFile(file, undefined, 'static-experiences');
+    const transformed = await this.imageTransform.transform(file, 'photo16x9');
+    const key = `static-experiences/${uuidv4()}.webp`;
+    const { url: imageUrl } = await this.s3Service.uploadFileByKey(
+      key,
+      transformed.buffer,
+      transformed.contentType,
+    );
     await this.staticExperienceModel.findByIdAndUpdate(id, { main_image: imageUrl }).exec();
     return imageUrl;
   }
@@ -357,7 +365,13 @@ export class StaticExperiencesService {
       }
     }
 
-    const { url } = await this.s3Service.uploadFile(file, undefined, 'static-experiences/domain-profile-pics');
+    const transformed = await this.imageTransform.transform(file, 'photo16x9');
+    const key = `static-experiences/domain-profile-pics/${uuidv4()}.webp`;
+    const { url } = await this.s3Service.uploadFileByKey(
+      key,
+      transformed.buffer,
+      transformed.contentType,
+    );
     await this.staticExperienceModel.findByIdAndUpdate(id, { domain_profile_pic_url: url }).exec();
     return url;
   }
@@ -373,7 +387,13 @@ export class StaticExperiencesService {
       }
     }
 
-    const { url } = await this.s3Service.uploadFile(file, undefined, 'static-experiences/domain-logos');
+    const transformed = await this.imageTransform.transform(file, 'logo1x1');
+    const key = `static-experiences/domain-logos/${uuidv4()}.webp`;
+    const { url } = await this.s3Service.uploadFileByKey(
+      key,
+      transformed.buffer,
+      transformed.contentType,
+    );
     await this.staticExperienceModel.findByIdAndUpdate(id, { domain_logo_url: url }).exec();
     return url;
   }
