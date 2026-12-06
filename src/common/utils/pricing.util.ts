@@ -5,6 +5,7 @@ export interface PriceTier {
 
 export interface PricedService {
   pricePerPerson?: number | null;
+  pricePerChild?: number | null;
   priceTiersEnabled?: boolean | null;
   priceTiers?: PriceTier[] | null;
 }
@@ -42,7 +43,8 @@ export function resolvePricePerPerson(
 
 /**
  * Tier headcount = adults + children.
- * Charge total = adults * resolved rate (children not multiplied — existing product rule).
+ * Charge total = adults * resolved adult rate + children * pricePerChild (default 0).
+ * Returned pricePerPerson is the adult rate for display.
  */
 export function computeBookingTotal(
   service: PricedService | null | undefined,
@@ -53,7 +55,9 @@ export function computeBookingTotal(
   const childCount = Math.max(0, Number(children) || 0);
   const partySize = adultCount + childCount;
   const pricePerPerson = resolvePricePerPerson(service, partySize);
-  const total = Math.round(adultCount * pricePerPerson * 100) / 100;
+  const pricePerChild = Math.max(0, Number(service?.pricePerChild) || 0);
+  const total =
+    Math.round((adultCount * pricePerPerson + childCount * pricePerChild) * 100) / 100;
   return { pricePerPerson, total, partySize };
 }
 

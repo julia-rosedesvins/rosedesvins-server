@@ -30,6 +30,13 @@ const ServiceSchema = z.object({
     .number()
     .min(0, 'Price per person must be 0 or greater')
     .max(10000, 'Price per person must not exceed 10,000'),
+
+  pricePerChild: z
+    .number()
+    .min(0, 'Price per child must be 0 or greater')
+    .max(10000, 'Price per child must not exceed 10,000')
+    .optional()
+    .default(0),
   
   timeOfServiceInMinutes: z
     .number()

@@ -508,6 +508,12 @@ export class DomainProfileController {
         ...serviceData,
         numberOfPeople: serviceData.numberOfPeople,
         pricePerPerson: parseFloat(serviceData.pricePerPerson),
+        pricePerChild:
+          serviceData.pricePerChild !== undefined &&
+          serviceData.pricePerChild !== null &&
+          serviceData.pricePerChild !== ''
+            ? parseFloat(serviceData.pricePerChild)
+            : 0,
         priceTiersEnabled:
           serviceData.priceTiersEnabled === 'true' || serviceData.priceTiersEnabled === true,
         ...(priceTiers !== undefined && { priceTiers }),
@@ -643,6 +649,12 @@ export class DomainProfileController {
         ...serviceData,
         numberOfPeople: serviceData.numberOfPeople || undefined,
         pricePerPerson: serviceData.pricePerPerson ? parseFloat(serviceData.pricePerPerson) : undefined,
+        pricePerChild:
+          serviceData.pricePerChild !== undefined &&
+          serviceData.pricePerChild !== null &&
+          serviceData.pricePerChild !== ''
+            ? parseFloat(serviceData.pricePerChild)
+            : undefined,
         ...(serviceData.priceTiersEnabled !== undefined && {
           priceTiersEnabled:
             serviceData.priceTiersEnabled === 'true' || serviceData.priceTiersEnabled === true,

@@ -17,6 +17,10 @@ export class Service {
   @Prop({ required: true, min: 0 })
   pricePerPerson: number;
 
+  /** Optional child rate; defaults to 0 (free / not charged separately). */
+  @Prop({ default: 0, min: 0 })
+  pricePerChild: number;
+
   /** When true, use priceTiers (exactly 2 bands) instead of flat pricePerPerson alone. */
   @Prop({ default: false })
   priceTiersEnabled: boolean;

@@ -467,6 +467,7 @@ export class DomainProfileService {
           description: serviceObj.description,
           numberOfPeople: serviceObj.numberOfPeople,
           pricePerPerson: serviceObj.pricePerPerson,
+          pricePerChild: serviceObj.pricePerChild ?? 0,
           priceTiersEnabled: serviceObj.priceTiersEnabled === true,
           priceTiers: Array.isArray(serviceObj.priceTiers) ? serviceObj.priceTiers : [],
           timeOfServiceInMinutes: serviceObj.timeOfServiceInMinutes,
@@ -628,6 +629,10 @@ export class DomainProfileService {
       description: serviceData.serviceDescription,
       numberOfPeople: serviceData.numberOfPeople,
       pricePerPerson: serviceData.pricePerPerson,
+      pricePerChild:
+        serviceData.pricePerChild !== undefined && serviceData.pricePerChild !== null
+          ? Math.max(0, Number(serviceData.pricePerChild) || 0)
+          : 0,
       priceTiersEnabled: serviceData.priceTiersEnabled === true,
       priceTiers:
         serviceData.priceTiersEnabled === true && Array.isArray(serviceData.priceTiers)
@@ -681,6 +686,7 @@ export class DomainProfileService {
       serviceDescription: service.description,
       numberOfPeople: service.numberOfPeople,
       pricePerPerson: service.pricePerPerson,
+      pricePerChild: (service as any).pricePerChild ?? 0,
       priceTiersEnabled: (service as any).priceTiersEnabled === true,
       priceTiers: Array.isArray((service as any).priceTiers) ? (service as any).priceTiers : [],
       timeOfServiceInMinutes: service.timeOfServiceInMinutes,
@@ -761,6 +767,9 @@ export class DomainProfileService {
     }
     if (updateData.pricePerPerson !== undefined) {
       mappedUpdateData.pricePerPerson = updateData.pricePerPerson;
+    }
+    if (updateData.pricePerChild !== undefined) {
+      mappedUpdateData.pricePerChild = Math.max(0, Number(updateData.pricePerChild) || 0);
     }
     if (updateData.priceTiersEnabled !== undefined) {
       mappedUpdateData.priceTiersEnabled = updateData.priceTiersEnabled === true;
@@ -1111,6 +1120,7 @@ export class DomainProfileService {
           serviceDescription: service.description,
           numberOfPeople: service.numberOfPeople,
           pricePerPerson: service.pricePerPerson,
+          pricePerChild: service.pricePerChild ?? 0,
           priceTiersEnabled: service.priceTiersEnabled === true,
           priceTiers: Array.isArray(service.priceTiers) ? service.priceTiers : [],
           timeOfServiceInMinutes: service.timeOfServiceInMinutes,

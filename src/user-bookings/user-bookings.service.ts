@@ -1082,6 +1082,7 @@ export class UserBookingsService {
     multipleBookings?: boolean;
     bloqueCreneau?: boolean;
     pricePerPerson?: number;
+    pricePerChild?: number;
     priceTiersEnabled?: boolean;
     priceTiers?: Array<{ upTo: number; pricePerPerson: number }>;
     hasCustomAvailability?: boolean;

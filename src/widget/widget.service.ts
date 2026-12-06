@@ -101,6 +101,7 @@ export class WidgetService {
         description: service.description,
         numberOfPeople: service.numberOfPeople,
         pricePerPerson: service.pricePerPerson,
+        pricePerChild: (service as any).pricePerChild ?? 0,
         priceTiersEnabled: (service as any).priceTiersEnabled === true,
         priceTiers: Array.isArray((service as any).priceTiers) ? (service as any).priceTiers : [],
         timeOfServiceInMinutes: service.timeOfServiceInMinutes,

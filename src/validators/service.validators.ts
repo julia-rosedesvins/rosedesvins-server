@@ -36,6 +36,13 @@ export const ServiceSchema = z.object({
     .min(0, 'Price per person must be 0 or greater')
     .max(10000, 'Price per person must not exceed 10,000'),
 
+  pricePerChild: z
+    .number()
+    .min(0, 'Price per child must be 0 or greater')
+    .max(10000, 'Price per child must not exceed 10,000')
+    .optional()
+    .default(0),
+
   priceTiersEnabled: z.boolean().optional().default(false),
   priceTiers: PriceTierSchema,
   
@@ -93,6 +100,12 @@ export const UpdateServiceSchema = z.object({
     .number()
     .min(0, 'Price per person must be 0 or greater')
     .max(10000, 'Price per person must not exceed 10,000')
+    .optional(),
+
+  pricePerChild: z
+    .number()
+    .min(0, 'Price per child must be 0 or greater')
+    .max(10000, 'Price per child must not exceed 10,000')
     .optional(),
 
   priceTiersEnabled: z.boolean().optional(),
