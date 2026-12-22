@@ -536,10 +536,17 @@ export class UserBookingsService {
         const endMins = endMinutes % 60;
         const eventEndTime = `${String(endHours).padStart(2, '0')}:${String(endMins).padStart(2, '0')}`;
 
+        const { title: calendarEventTitle } = await this.getCalendarEventTitle(
+          userObjectId,
+          createBookingDto.serviceId,
+          createBookingDto.userContactFirstname,
+          createBookingDto.userContactLastname,
+        );
+
         const eventData = {
           userId: userObjectId, // The wine business owner who receives the booking
           bookingId: savedBooking._id, // Reference to the created booking
-          eventName: `Réservation : ${createBookingDto.userContactFirstname} ${createBookingDto.userContactLastname}`,
+          eventName: calendarEventTitle,
           eventDate: parsedDate, // Use the same parsed date
           eventTime: createBookingDto.bookingTime,
           eventEndTime: eventEndTime, // End time calculated from service duration
@@ -862,7 +869,12 @@ export class UserBookingsService {
       const endDate = new Date(startDate.getTime() + (eventDuration * 60 * 1000));
 
       // Create iCal event for the booking
-      const eventTitle = `Réservation : ${bookingDto.userContactFirstname} ${bookingDto.userContactLastname}`;
+      const { title: eventTitle } = await this.getCalendarEventTitle(
+        booking.userId,
+        bookingDto.serviceId,
+        bookingDto.userContactFirstname,
+        bookingDto.userContactLastname,
+      );
       const eventUid = uuidv4();
 
       const icalCalendar = ical({ name: 'ROSEDESVINS APP' });
@@ -932,6 +944,60 @@ export class UserBookingsService {
       console.warn('Could not fetch service duration, using default:', error);
     }
     return 60; // Default 1 hour
+  }
+
+  /**
+   * Resolve the booked experience name from the domain profile.
+   */
+  private async getServiceName(userId: Types.ObjectId, serviceId: string): Promise<string | null> {
+    try {
+      const domainProfile = await this.domainProfileModel
+        .findOne({ userId })
+        .select('services')
+        .lean()
+        .exec();
+
+      if (domainProfile?.services) {
+        const service = domainProfile.services.find(
+          (s) => (s as any)._id?.toString() === serviceId,
+        );
+        const name = (service as any)?.name?.trim();
+        return name || null;
+      }
+    } catch (error) {
+      console.warn('Could not fetch service name:', error);
+    }
+    return null;
+  }
+
+  /**
+   * Calendar / dashboard title: experience name first, then guest name.
+   * Example: "Dégustation Grands Crus — Marie Dupont"
+   */
+  private buildCalendarEventTitle(
+    experienceName: string | null | undefined,
+    firstName?: string | null,
+    lastName?: string | null,
+  ): string {
+    const guest = `${firstName || ''} ${lastName || ''}`.trim();
+    const experience = (experienceName || '').trim();
+    if (experience) {
+      return guest ? `${experience} — ${guest}` : experience;
+    }
+    return guest ? `Réservation — ${guest}` : 'Réservation';
+  }
+
+  private async getCalendarEventTitle(
+    userId: Types.ObjectId,
+    serviceId: string,
+    firstName?: string | null,
+    lastName?: string | null,
+  ): Promise<{ title: string; experienceName: string | null }> {
+    const experienceName = await this.getServiceName(userId, serviceId);
+    return {
+      title: this.buildCalendarEventTitle(experienceName, firstName, lastName),
+      experienceName,
+    };
   }
 
   private calendarDateKey(date: Date | string): string {
@@ -1198,7 +1264,12 @@ export class UserBookingsService {
       const endDateTimeStr = `${bookingDateStr}T${String(endHours).padStart(2, '0')}:${String(endMins).padStart(2, '0')}:00`;
 
       // Create Microsoft Graph API event
-      const eventTitle = `Réservation : ${bookingDto.userContactFirstname} ${bookingDto.userContactLastname}`;
+      const { title: eventTitle, experienceName } = await this.getCalendarEventTitle(
+        booking.userId,
+        bookingDto.serviceId,
+        bookingDto.userContactFirstname,
+        bookingDto.userContactLastname,
+      );
 
       console.log('🕐 Event timing:', {
         startDateTime: startDateTimeStr,
@@ -1219,7 +1290,7 @@ export class UserBookingsService {
         },
         body: {
           contentType: 'html',
-          content: this.generateEventDescription(bookingDto)
+          content: this.generateEventDescription(bookingDto, experienceName)
         },
         attendees: [], // Don't send calendar invite to customer
         location: {
@@ -1339,7 +1410,12 @@ export class UserBookingsService {
       const endDateTimeStr = `${bookingDateStr}T${String(endHours).padStart(2, '0')}:${String(endMins).padStart(2, '0')}:00`;
 
       // Create event title
-      const eventTitle = `Réservation : ${bookingDto.userContactFirstname} ${bookingDto.userContactLastname}`;
+      const { title: eventTitle, experienceName } = await this.getCalendarEventTitle(
+        booking.userId,
+        bookingDto.serviceId,
+        bookingDto.userContactFirstname,
+        bookingDto.userContactLastname,
+      );
 
       console.log('🕐 Event timing:', {
         startDateTime: startDateTimeStr,
@@ -1351,7 +1427,7 @@ export class UserBookingsService {
       // Prepare event data for Google Calendar API
       const eventData = {
         summary: eventTitle,
-        description: this.generateEventDescription(bookingDto),
+        description: this.generateEventDescription(bookingDto, experienceName),
         location: 'Rose des Vins - Dégustation',
         startDateTime: startDateTimeStr,
         endDateTime: endDateTimeStr,
@@ -1439,9 +1515,13 @@ export class UserBookingsService {
   /**
    * Generate HTML description for calendar event
    */
-  private generateEventDescription(bookingDto: CreateBookingDto): string {
+  private generateEventDescription(
+    bookingDto: CreateBookingDto,
+    experienceName?: string | null,
+  ): string {
+    const heading = (experienceName || '').trim() || 'Réservation';
     return `
-      <h3>Réservation de Dégustation de Vins</h3>
+      <h3>${heading}</h3>
       <p><strong>Client:</strong> ${bookingDto.userContactFirstname} ${bookingDto.userContactLastname}</p>
       <p><strong>Email:</strong> ${bookingDto.customerEmail}</p>
       <p><strong>Téléphone:</strong> ${bookingDto.phoneNo}</p>
@@ -1654,8 +1734,14 @@ export class UserBookingsService {
         
         eventUpdateFields.eventEndTime = eventEndTime;
       }
-      if (isCustomerInfoChanged) {
-        eventUpdateFields.eventName = `Réservation : ${updateData.userContactFirstname || existingBooking.userContactFirstname} ${updateData.userContactLastname || existingBooking.userContactLastname}`;
+      {
+        const { title: calendarEventTitle } = await this.getCalendarEventTitle(
+          updatedBooking.userId,
+          updatedBooking.serviceId.toString(),
+          updatedBooking.userContactFirstname,
+          updatedBooking.userContactLastname,
+        );
+        eventUpdateFields.eventName = calendarEventTitle;
       }
       if (updateData.additionalNotes) {
         eventUpdateFields.eventDescription = updateData.additionalNotes;
@@ -1982,7 +2068,12 @@ export class UserBookingsService {
       const endMins = endMinutes % 60;
       const endDateTimeStr = `${bookingDateStr}T${String(endHours).padStart(2, '0')}:${String(endMins).padStart(2, '0')}:00`;
 
-      const eventTitle = `Réservation : ${newBooking.userContactFirstname} ${newBooking.userContactLastname}`;
+      const { title: eventTitle, experienceName } = await this.getCalendarEventTitle(
+        newBooking.userId,
+        newBooking.serviceId.toString(),
+        newBooking.userContactFirstname,
+        newBooking.userContactLastname,
+      );
 
       console.log('📋 Updating Microsoft event:', {
         eventId: newBooking.microsoftEventId,
@@ -2018,7 +2109,7 @@ export class UserBookingsService {
             phoneNo: newBooking.phoneNo,
             additionalNotes: newBooking.additionalNotes,
             paymentMethod: newBooking.paymentMethod
-          } as CreateBookingDto)
+          } as CreateBookingDto, experienceName)
         },
         attendees: [
           {
@@ -2370,8 +2461,13 @@ export class UserBookingsService {
 
         if (propfindResponse.ok) {
           const responseText = await propfindResponse.text();
-          // Use the same title format as when creating the event (Réservation: not Booking:)
-          const expectedEventTitle = `Réservation : ${booking.userContactFirstname} ${booking.userContactLastname}`;
+          const { title: expectedEventTitle } = await this.getCalendarEventTitle(
+            booking.userId,
+            booking.serviceId?.toString?.() || String(booking.serviceId || ''),
+            booking.userContactFirstname,
+            booking.userContactLastname,
+          );
+          const legacyEventTitle = `Réservation : ${booking.userContactFirstname} ${booking.userContactLastname}`;
 
           console.log('📋 Looking for event with title:', expectedEventTitle);
           console.log('📄 PROPFIND response length:', responseText.length);
@@ -2379,6 +2475,7 @@ export class UserBookingsService {
           // Search for our event in the response (case-insensitive and flexible)
           const customerName = `${booking.userContactFirstname} ${booking.userContactLastname}`;
           const eventFound = responseText.toLowerCase().includes(expectedEventTitle.toLowerCase()) ||
+            responseText.toLowerCase().includes(legacyEventTitle.toLowerCase()) ||
             responseText.toLowerCase().includes(customerName.toLowerCase());
 
           console.log('🔍 Event search results:', {
@@ -2443,6 +2540,8 @@ export class UserBookingsService {
                   for (const calendarData of calendarDataMatch) {
                     if (calendarData.toLowerCase().includes(expectedEventTitle.toLowerCase()) ||
                       calendarData.toLowerCase().includes(`summary:${expectedEventTitle.toLowerCase()}`) ||
+                      calendarData.toLowerCase().includes(legacyEventTitle.toLowerCase()) ||
+                      calendarData.toLowerCase().includes(`summary:${legacyEventTitle.toLowerCase()}`) ||
                       calendarData.toLowerCase().includes(customerName.toLowerCase())) {
                       eventContainsTitle = true;
                       console.log('🎯 Found matching event content in calendar data');
@@ -2452,6 +2551,7 @@ export class UserBookingsService {
                 } else {
                   // Fallback: check the entire event section
                   eventContainsTitle = eventDataSection.toLowerCase().includes(expectedEventTitle.toLowerCase()) ||
+                    eventDataSection.toLowerCase().includes(legacyEventTitle.toLowerCase()) ||
                     eventDataSection.toLowerCase().includes(customerName.toLowerCase());
                 }
 
@@ -2636,7 +2736,12 @@ export class UserBookingsService {
       const endMins = endMinutes % 60;
       const endDateTimeStr = `${bookingDateStr}T${String(endHours).padStart(2, '0')}:${String(endMins).padStart(2, '0')}:00`;
 
-      const eventTitle = `Réservation : ${newBooking.userContactFirstname} ${newBooking.userContactLastname}`;
+      const { title: eventTitle, experienceName } = await this.getCalendarEventTitle(
+        newBooking.userId,
+        newBooking.serviceId.toString(),
+        newBooking.userContactFirstname,
+        newBooking.userContactLastname,
+      );
 
       // Prepare event data for Google Calendar API
       const eventData = {
@@ -2655,7 +2760,7 @@ export class UserBookingsService {
           phoneNo: newBooking.phoneNo,
           additionalNotes: newBooking.additionalNotes,
           paymentMethod: newBooking.paymentMethod
-        } as CreateBookingDto),
+        } as CreateBookingDto, experienceName),
         location: 'Rose des Vins - Dégustation',
         startDateTime: startDateTimeStr,
         endDateTime: endDateTimeStr,
