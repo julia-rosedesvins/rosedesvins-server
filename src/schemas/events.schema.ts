@@ -130,6 +130,26 @@ export class Event extends Document {
   providerNotificationSentAt?: Date; // When provider notification was sent
 
   @Prop({
+    default: false,
+  })
+  customerSmsNotificationSent?: boolean;
+
+  @Prop({
+    type: Date,
+  })
+  customerSmsNotificationSentAt?: Date;
+
+  @Prop({
+    default: false,
+  })
+  providerSmsNotificationSent?: boolean;
+
+  @Prop({
+    type: Date,
+  })
+  providerSmsNotificationSentAt?: Date;
+
+  @Prop({
     default: false
   })
   reviewRequestSent?: boolean; // Track if post-experience review request email was sent

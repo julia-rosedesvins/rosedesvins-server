@@ -11,6 +11,7 @@ import { PaymentMethods } from '../schemas/payment-methods.schema';
 import { ConfigService } from '@nestjs/config';
 import { EmailService, EmailJob } from '../email/email.service';
 import { TemplateService } from '../email/template.service';
+import { SinchSmsService } from '../sms/sinch-sms.service';
 import { computeBookingTotal, formatEuroTotal } from '../common/utils/pricing.util';
 
 // Notification timing constants
@@ -49,6 +50,7 @@ export class NotificationsService {
         @InjectModel(PaymentMethods.name) private paymentMethodsModel: Model<PaymentMethods>,
         private emailService: EmailService,
         private templateService: TemplateService,
+        private sinchSmsService: SinchSmsService,
         private configService: ConfigService,
     ) { }
 
@@ -160,7 +162,22 @@ export class NotificationsService {
                 preferences.providerNotificationBefore
             );
 
+            const customerSmsBefore =
+                preferences.customerSmsNotificationBefore || NOTIFICATION_OPTIONS.NEVER;
+            const providerSmsBefore =
+                preferences.providerSmsNotificationBefore || NOTIFICATION_OPTIONS.NEVER;
+
+            const customerSmsNotificationTime = this.calculateNotificationTime(
+                eventDateTime,
+                customerSmsBefore,
+            );
+            const providerSmsNotificationTime = this.calculateNotificationTime(
+                eventDateTime,
+                providerSmsBefore,
+            );
+
             console.log(`Customer Notification Time: ${customerNotificationTime} | Provider Notification Time: ${providerNotificationTime}`);
+            console.log(`Customer SMS Time: ${customerSmsNotificationTime} | Provider SMS Time: ${providerSmsNotificationTime}`);
 
             // Send customer notification if it's time AND not already sent
             if (!event.customerNotificationSent && this.shouldSendNotification(now, customerNotificationTime, eventDateTime)) {
@@ -182,6 +199,36 @@ export class NotificationsService {
                     providerNotificationSentAt: new Date()
                 });
                 this.logger.log(`✅ Provider notification sent and marked for event ${event._id}`);
+            }
+
+            // Customer SMS reminder (independent of email)
+            if (
+                !event.customerSmsNotificationSent &&
+                this.shouldSendNotification(now, customerSmsNotificationTime, eventDateTime)
+            ) {
+                const smsSent = await this.sendCustomerSmsNotification(event, customerSmsBefore);
+                if (smsSent) {
+                    await this.eventModel.findByIdAndUpdate(event._id, {
+                        customerSmsNotificationSent: true,
+                        customerSmsNotificationSentAt: new Date(),
+                    });
+                    this.logger.log(`✅ Customer SMS reminder sent and marked for event ${event._id}`);
+                }
+            }
+
+            // Provider SMS reminder (independent of email)
+            if (
+                !event.providerSmsNotificationSent &&
+                this.shouldSendNotification(now, providerSmsNotificationTime, eventDateTime)
+            ) {
+                const smsSent = await this.sendProviderSmsNotification(event, providerSmsBefore);
+                if (smsSent) {
+                    await this.eventModel.findByIdAndUpdate(event._id, {
+                        providerSmsNotificationSent: true,
+                        providerSmsNotificationSentAt: new Date(),
+                    });
+                    this.logger.log(`✅ Provider SMS reminder sent and marked for event ${event._id}`);
+                }
             }
 
         } catch (error) {
@@ -566,6 +613,120 @@ export class NotificationsService {
             console.log(`� Date: ${event.eventDate.toDateString()}`);
             console.log(`⏰ Time: ${event.eventTime} (${DEFAULT_TIMEZONE})`);
             console.log('=====================================\n');
+        }
+    }
+
+    /**
+     * Send SMS reminder to customer. Returns true only if SMS was successfully sent.
+     */
+    private async sendCustomerSmsNotification(
+        event: any,
+        smsBefore: string,
+    ): Promise<boolean> {
+        try {
+            const hoursBeforeEvent = this.getHoursFromNotificationSetting(smsBefore);
+            if (hoursBeforeEvent === 0) {
+                return false;
+            }
+
+            const booking = event.bookingId;
+            if (!booking) {
+                this.logger.warn(`⚠️ No booking for event ${event._id}, skipping customer SMS`);
+                return false;
+            }
+
+            const phone = booking.phoneNo;
+            if (!phone || !this.sinchSmsService.normalizeToE164(phone)) {
+                this.logger.warn(
+                    `⚠️ Missing/invalid customer phone for event ${event._id}, skipping SMS`,
+                );
+                return false;
+            }
+
+            const provider = event.userId;
+            const userInfo = await this.userModel.findById(provider._id).exec();
+            const domainName = userInfo?.domainName || 'Rose des Vins';
+
+            const domain = await this.domainProfileModel
+                .findOne({ userId: provider._id })
+                .exec();
+            const service = domain?.services?.find(
+                (s) =>
+                    // @ts-ignore
+                    s._id.toString() === booking.serviceId.toString(),
+            );
+            const serviceName = service?.name || event.eventName || 'expérience';
+
+            const eventDateFormatted = event.eventDate.toLocaleDateString('fr-FR', {
+                day: 'numeric',
+                month: 'short',
+                year: 'numeric',
+            });
+
+            const body = `Rappel Rose des Vins : ${serviceName} le ${eventDateFormatted} à ${event.eventTime} chez ${domainName}.`;
+
+            await this.sinchSmsService.sendSms({ to: phone, body });
+            return true;
+        } catch (error) {
+            this.logger.error(`❌ Failed to send customer SMS for event ${event._id}:`, error);
+            return false;
+        }
+    }
+
+    /**
+     * Send SMS reminder to provider (domain owner). Returns true only if SMS was successfully sent.
+     */
+    private async sendProviderSmsNotification(
+        event: any,
+        smsBefore: string,
+    ): Promise<boolean> {
+        try {
+            const hoursBeforeEvent = this.getHoursFromNotificationSetting(smsBefore);
+            if (hoursBeforeEvent === 0) {
+                return false;
+            }
+
+            const provider = event.userId;
+            const userInfo = await this.userModel.findById(provider._id).exec();
+            const phone = userInfo?.phoneNumber || provider?.phoneNumber;
+
+            if (!phone || !this.sinchSmsService.normalizeToE164(phone)) {
+                this.logger.warn(
+                    `⚠️ Missing/invalid provider phone for event ${event._id}, skipping SMS`,
+                );
+                return false;
+            }
+
+            const booking = event.bookingId;
+            const customerName = booking
+                ? `${booking.userContactFirstname || ''} ${booking.userContactLastname || ''}`.trim()
+                : 'Client';
+
+            const domain = await this.domainProfileModel
+                .findOne({ userId: provider._id })
+                .exec();
+            const service = booking
+                ? domain?.services?.find(
+                      (s) =>
+                          // @ts-ignore
+                          s._id.toString() === booking.serviceId.toString(),
+                  )
+                : null;
+            const serviceName = service?.name || event.eventName || 'expérience';
+
+            const eventDateFormatted = event.eventDate.toLocaleDateString('fr-FR', {
+                day: 'numeric',
+                month: 'short',
+                year: 'numeric',
+            });
+
+            const body = `Rappel : ${customerName || 'Client'} — ${serviceName} le ${eventDateFormatted} à ${event.eventTime}.`;
+
+            await this.sinchSmsService.sendSms({ to: phone, body });
+            return true;
+        } catch (error) {
+            this.logger.error(`❌ Failed to send provider SMS for event ${event._id}:`, error);
+            return false;
         }
     }
 

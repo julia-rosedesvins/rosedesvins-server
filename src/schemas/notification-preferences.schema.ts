@@ -47,6 +47,22 @@ export class NotificationPreferences {
   })
   providerNotificationBefore: NotificationOption;
 
+  /** SMS reminder timing for the customer (guest). Default never = off until configured. */
+  @Prop({
+    required: true,
+    enum: Object.values(NOTIFICATION_OPTIONS),
+    default: NOTIFICATION_OPTIONS.NEVER,
+  })
+  customerSmsNotificationBefore: NotificationOption;
+
+  /** SMS reminder timing for the service provider (domain owner). Default never. */
+  @Prop({
+    required: true,
+    enum: Object.values(NOTIFICATION_OPTIONS),
+    default: NOTIFICATION_OPTIONS.NEVER,
+  })
+  providerSmsNotificationBefore: NotificationOption;
+
   // How far in advance of a tour start can a customer book
   @Prop({ 
     required: true,

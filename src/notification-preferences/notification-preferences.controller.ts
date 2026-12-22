@@ -39,6 +39,18 @@ export class NotificationPreferencesController {
           example: NOTIFICATION_OPTIONS.TWO_HOURS,
           description: 'How long before the booking starts to notify you (service provider)'
         },
+        customerSmsNotificationBefore: {
+          type: 'string',
+          enum: Object.values(NOTIFICATION_OPTIONS),
+          example: NOTIFICATION_OPTIONS.NEVER,
+          description: 'How long before the booking starts to SMS the customer'
+        },
+        providerSmsNotificationBefore: {
+          type: 'string',
+          enum: Object.values(NOTIFICATION_OPTIONS),
+          example: NOTIFICATION_OPTIONS.NEVER,
+          description: 'How long before the booking starts to SMS you (service provider)'
+        },
         bookingAdvanceLimit: { 
           type: 'string', 
           enum: Object.values(NOTIFICATION_OPTIONS),
@@ -81,6 +93,10 @@ export class NotificationPreferencesController {
         labels: {
           customerNotificationBefore: NOTIFICATION_OPTION_LABELS[notificationPreferences.customerNotificationBefore],
           providerNotificationBefore: NOTIFICATION_OPTION_LABELS[notificationPreferences.providerNotificationBefore],
+          customerSmsNotificationBefore:
+            NOTIFICATION_OPTION_LABELS[notificationPreferences.customerSmsNotificationBefore],
+          providerSmsNotificationBefore:
+            NOTIFICATION_OPTION_LABELS[notificationPreferences.providerSmsNotificationBefore],
           bookingAdvanceLimit: NOTIFICATION_OPTION_LABELS[notificationPreferences.bookingAdvanceLimit],
         }
       };
@@ -124,6 +140,10 @@ export class NotificationPreferencesController {
         labels: {
           customerNotificationBefore: NOTIFICATION_OPTION_LABELS[notificationPreferences.customerNotificationBefore],
           providerNotificationBefore: NOTIFICATION_OPTION_LABELS[notificationPreferences.providerNotificationBefore],
+          customerSmsNotificationBefore:
+            NOTIFICATION_OPTION_LABELS[notificationPreferences.customerSmsNotificationBefore],
+          providerSmsNotificationBefore:
+            NOTIFICATION_OPTION_LABELS[notificationPreferences.providerSmsNotificationBefore],
           bookingAdvanceLimit: NOTIFICATION_OPTION_LABELS[notificationPreferences.bookingAdvanceLimit],
         }
       };

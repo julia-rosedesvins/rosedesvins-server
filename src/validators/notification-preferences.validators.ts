@@ -23,6 +23,26 @@ export const CreateOrUpdateNotificationPreferencesSchema = z.object({
       NOTIFICATION_OPTIONS.LAST_MINUTE
     ] as const)
     .optional(),
+
+  customerSmsNotificationBefore: z
+    .enum([
+      NOTIFICATION_OPTIONS.ONE_HOUR,
+      NOTIFICATION_OPTIONS.TWO_HOURS,
+      NOTIFICATION_OPTIONS.DAY_BEFORE,
+      NOTIFICATION_OPTIONS.NEVER,
+      NOTIFICATION_OPTIONS.LAST_MINUTE
+    ] as const)
+    .optional(),
+
+  providerSmsNotificationBefore: z
+    .enum([
+      NOTIFICATION_OPTIONS.ONE_HOUR,
+      NOTIFICATION_OPTIONS.TWO_HOURS,
+      NOTIFICATION_OPTIONS.DAY_BEFORE,
+      NOTIFICATION_OPTIONS.NEVER,
+      NOTIFICATION_OPTIONS.LAST_MINUTE
+    ] as const)
+    .optional(),
   
   bookingAdvanceLimit: z
     .enum([

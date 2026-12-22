@@ -5,6 +5,7 @@ import { CommonModule } from './common/common.module';
 import { CustomConfigModule } from './config/config.module';
 import { UsersModule } from './users/users.module';
 import { EmailModule } from './email/email.module';
+import { SmsModule } from './sms/sms.module';
 import { ContactDetailsModule } from './contact-details/contact-details.module';
 import { SubscriptionModule } from './subscription/subscription.module';
 import { DomainProfileModule } from './domain-profile/domain-profile.module';
@@ -32,7 +33,7 @@ import { OutilModule } from './outil/outil.module';
 import { EmailTestModule } from './email-test/email-test.module';
 
 @Module({
-  imports: [CustomConfigModule, CommonModule, UsersModule, EmailModule, EmailTestModule, ContactDetailsModule, SubscriptionModule, DomainProfileModule, ConnectorModule, AvailabilityModule, NotificationPreferencesModule, PaymentMethodsModule, WidgetModule, UserBookingsModule, EventsModule, NotificationsModule, ScheduleModule.forRoot(), DashboardAnalyticsModule, SupportContactModule, WebModule, RegionsModule, StaticExperiencesModule, ExperienceCategoriesModule, VigneronDuMoisModule, NewsletterModule, MediaSyncModule, CitiesModule, StripeCheckoutModule, OutilModule],
+  imports: [CustomConfigModule, CommonModule, UsersModule, EmailModule, SmsModule, EmailTestModule, ContactDetailsModule, SubscriptionModule, DomainProfileModule, ConnectorModule, AvailabilityModule, NotificationPreferencesModule, PaymentMethodsModule, WidgetModule, UserBookingsModule, EventsModule, NotificationsModule, ScheduleModule.forRoot(), DashboardAnalyticsModule, SupportContactModule, WebModule, RegionsModule, StaticExperiencesModule, ExperienceCategoriesModule, VigneronDuMoisModule, NewsletterModule, MediaSyncModule, CitiesModule, StripeCheckoutModule, OutilModule],
   controllers: [AppController],
   providers: [AppService],
 })

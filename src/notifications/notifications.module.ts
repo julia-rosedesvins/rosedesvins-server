@@ -7,6 +7,7 @@ import { NotificationPreferences, NotificationPreferencesSchema } from '../schem
 import { User, UserSchema } from '../schemas/user.schema';
 import { UserBooking, UserBookingSchema } from '../schemas/user-bookings.schema';
 import { EmailModule } from 'src/email/email.module';
+import { SmsModule } from 'src/sms/sms.module';
 import { DomainProfile, DomainProfileSchema } from 'src/schemas/domain-profile.schema';
 import { PaymentMethods, PaymentMethodsSchema } from 'src/schemas/payment-methods.schema';
 
@@ -20,7 +21,8 @@ import { PaymentMethods, PaymentMethodsSchema } from 'src/schemas/payment-method
       { name: DomainProfile.name, schema: DomainProfileSchema },
       { name: PaymentMethods.name, schema: PaymentMethodsSchema },  
     ]),
-    EmailModule
+    EmailModule,
+    SmsModule,
   ],
   controllers: [NotificationsController],
   providers: [NotificationsService],
